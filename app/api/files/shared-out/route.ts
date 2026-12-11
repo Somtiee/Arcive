@@ -212,7 +212,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({
           ...paginateSlice(stale, page, pageSize),
           stale: true,
-          warning: "Showing your last loaded shares — Sui RPC is busy. Tap Refresh in a moment.",
+          warning: "Showing your last loaded shares. Sui RPC is busy. Tap Refresh in a moment.",
         });
       }
     }

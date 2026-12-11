@@ -5,9 +5,11 @@ import "@mysten/dapp-kit/dist/index.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SuiClientProvider, WalletProvider } from "@mysten/dapp-kit";
 import { getJsonRpcFullnodeUrl } from "@mysten/sui/jsonRpc";
+import { TooltipProvider } from "@radix-ui/react-tooltip";
 import { ReactNode, useState } from "react";
 import { Toaster } from "sonner";
 
+import { ThemeProvider } from "@/components/theme/theme-provider";
 import { getNetworkConfig } from "@/lib/config/networks";
 
 /**
@@ -21,30 +23,37 @@ const networks = {
   [suiTier]: { url: getJsonRpcFullnodeUrl(suiTier), network: suiTier },
 };
 
-type ProvidersProps = {
-  children: ReactNode;
-};
-
-export function Providers({ children }: ProvidersProps) {
+export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: {
-            refetchOnWindowFocus: false,
-            retry: 1,
-            staleTime: 30_000,
-          },
+          queries: { refetchOnWindowFocus: false, retry: 1, staleTime: 30_000 },
         },
       }),
   );
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <SuiClientProvider networks={networks} defaultNetwork={suiTier}>
-        <WalletProvider autoConnect={false}>{children}</WalletProvider>
-      </SuiClientProvider>
-      <Toaster richColors position="top-right" />
-    </QueryClientProvider>
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <SuiClientProvider networks={networks} defaultNetwork={suiTier}>
+          <WalletProvider autoConnect={false}>
+            <TooltipProvider delayDuration={200} skipDelayDuration={100}>
+              {children}
+            </TooltipProvider>
+          </WalletProvider>
+        </SuiClientProvider>
+        <Toaster
+          richColors
+          position="top-right"
+          toastOptions={{
+            classNames: {
+              toast:
+                "border border-border bg-popover text-popover-foreground shadow-lg rounded-md",
+            },
+          }}
+        />
+      </QueryClientProvider>
+    </ThemeProvider>
   );
 }

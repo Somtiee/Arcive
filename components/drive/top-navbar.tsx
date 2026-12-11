@@ -1,48 +1,93 @@
 "use client";
 
-import Image from "next/image";
+import { useCurrentAccount } from "@mysten/dapp-kit";
+import { ChevronRight, Upload } from "lucide-react";
 import Link from "next/link";
-import { DriveSearchBox } from "@/components/drive/DriveSearchBox";
-import { WalletConnectButton } from "@/components/wallet/wallet-connect-button";
+import * as React from "react";
 
-export function TopNavbar() {
+import { ArciveLogomark } from "@/components/brand/Logo";
+import { MobileDriveNav } from "@/components/drive/MobileDriveNav";
+import { DriveSearchBox } from "@/components/drive/DriveSearchBox";
+import type { DriveView } from "@/components/drive/sidebar";
+import { NetworkIndicator } from "@/components/network/NetworkIndicator";
+import { ThemeSwitcher } from "@/components/theme/ThemeSwitcher";
+import { Button } from "@/components/ui/button";
+import { WalletConnectButton } from "@/components/wallet/wallet-connect-button";
+import { cn } from "@/lib/utils";
+
+const VIEW_LABEL: Record<DriveView, string> = {
+  overview: "Overview",
+  "my-drive": "My Drive",
+  shared: "Shared by Me",
+  received: "Shared With Me",
+  marketplace: "Access Marketplace",
+  activity: "Activity",
+  verification: "Verification",
+  settings: "Settings",
+  trash: "Trash",
+  "storage-rent": "Storage rent",
+};
+
+export function TopNavbar({
+  currentView,
+  expiredRentCount,
+  onViewChange,
+  onRequestUpload,
+}: {
+  currentView: DriveView;
+  expiredRentCount: number;
+  onViewChange: (view: DriveView) => void;
+  onRequestUpload?: () => void;
+}) {
+  const account = useCurrentAccount();
   return (
-    <header className="flex min-h-14 w-full items-center gap-1.5 border-b border-border/70 bg-background px-2 py-1.5 sm:min-h-16 sm:gap-2 sm:px-3 md:gap-3 md:px-6">
-      <Link
-        href="/"
-        className="flex shrink-0 items-center gap-1.5 sm:gap-2"
-        aria-label="Go to DecenDrive landing page"
-        title="DecenDrive"
-        onClick={(event) => {
-          event.preventDefault();
-          window.location.href = "/";
-        }}
-      >
-        <Image
-          src="/logo.png"
-          alt="DecenDrive logo"
-          width={32}
-          height={32}
-          className="h-7 w-7 shrink-0 rounded-md object-cover sm:h-8 sm:w-8"
-          priority
-        />
-        <span className="hidden min-w-0 flex-col sm:flex">
-          <span className="truncate text-base font-semibold leading-tight tracking-tight text-foreground md:text-lg">
-            DecenDrive
-          </span>
-          <span className="hidden truncate text-[10px] font-medium text-muted-foreground lg:inline">
-            You hold the keys · Rules on-chain
-          </span>
-        </span>
+    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-5">
+      <MobileDriveNav
+        currentView={currentView}
+        expiredRentCount={expiredRentCount}
+        onViewChange={onViewChange}
+      />
+
+      <Link href="/" className="flex items-center gap-2 lg:hidden" aria-label="ARCIVE home">
+        <ArciveLogomark size={22} />
+        <span className="text-sm font-semibold tracking-[0.18em]">ARCIVE</span>
       </Link>
 
-      <div className="min-w-0 flex-1">
-        <DriveSearchBox />
-      </div>
+      <Breadcrumbs currentView={currentView} />
 
-      <div className="flex shrink-0 items-center">
+      <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+        <div className="hidden min-w-[18rem] md:block">
+          <DriveSearchBox />
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          className="hidden sm:inline-flex"
+          disabled={!account}
+          onClick={() => {
+            onRequestUpload?.();
+            onViewChange("my-drive");
+          }}
+          title={account ? "Upload a file" : "Connect a wallet to upload"}
+        >
+          <Upload className="h-4 w-4" /> Upload
+        </Button>
+        <NetworkIndicator className="hidden sm:inline-flex" />
+        <ThemeSwitcher />
         <WalletConnectButton />
       </div>
     </header>
+  );
+}
+
+function Breadcrumbs({ currentView }: { currentView: DriveView }) {
+  return (
+    <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1 text-sm text-muted-foreground lg:flex">
+      <Link href="/" className="transition-colors hover:text-foreground">
+        ARCIVE
+      </Link>
+      <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+      <span className={cn("truncate font-medium text-foreground")}>{VIEW_LABEL[currentView]}</span>
+    </nav>
   );
 }

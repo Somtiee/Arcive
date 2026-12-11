@@ -89,7 +89,7 @@ function isPackageConfigured() {
 function ensurePackageConfigured() {
   if (!isPackageConfigured()) {
     throw new Error(
-      "DecenDrive package ID is not configured. Set NEXT_PUBLIC_DECENDRIVE_PACKAGE_ID after deployment.",
+      "ARCIVE package ID is not configured. Set NEXT_PUBLIC_DECENDRIVE_PACKAGE_ID after deployment.",
     );
   }
 }

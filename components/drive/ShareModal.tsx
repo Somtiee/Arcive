@@ -176,7 +176,7 @@ export function ShareModal({ open, target, onOpenChange, onShared }: ShareModalP
 
     !packageReady
 
-      ? "Deploy the DecenDrive contract and set NEXT_PUBLIC_DECENDRIVE_PACKAGE_ID, then restart the dev server."
+      ? "Deploy the ARCIVE contract and set NEXT_PUBLIC_DECENDRIVE_PACKAGE_ID, then restart the dev server."
 
       : !walletConnected
 
@@ -397,7 +397,7 @@ export function ShareModal({ open, target, onOpenChange, onShared }: ShareModalP
           <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-3 text-xs leading-relaxed text-slate-300">
             Recipients can <span className="font-medium text-sky-100">view and download</span> after
             they accept. Manage access anytime from{" "}
-            <span className="font-medium text-sky-100">Shared</span> — revoke or restore per
+            <span className="font-medium text-sky-100">Shared</span>, where you can revoke or restore each
             recipient.
             {isFolder ? (
               <>
@@ -552,7 +552,7 @@ export function ShareModal({ open, target, onOpenChange, onShared }: ShareModalP
                     id: toastId,
                     description: (
                       <span>
-                        Proof: <TxProofLink digest={result.digest} /> — opening{" "}
+                        Proof: <TxProofLink digest={result.digest} />. Opening{" "}
                         <strong>Shared</strong>.
                       </span>
                     ),
@@ -664,7 +664,7 @@ export function ShareModal({ open, target, onOpenChange, onShared }: ShareModalP
 
                         {target.files.length} invitation(s) ·{" "}
 
-                        <TxProofLink digest={result.digest} /> — opening <strong>Shared</strong>
+                        <TxProofLink digest={result.digest} />. Opening <strong>Shared</strong>
 
                       </span>
 

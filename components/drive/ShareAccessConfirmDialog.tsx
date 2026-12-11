@@ -67,7 +67,7 @@ export function ShareAccessConfirmDialog({
             <>
               Remove access for wallet <span className="font-medium text-white">{shortRecipient}</span>{" "}
               to <span className="font-medium text-white">{fileName}</span>? They will no longer be
-              able to view, download, or receive this file — even if they already moved it to their
+              able to view, download, or receive this file, even if they already moved it to their
               drive.
             </>
           ) : (

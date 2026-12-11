@@ -1,21 +1,21 @@
 "use client";
 
-import { KeyRound, Link2, Lock, ShieldCheck, Sparkles } from "lucide-react";
+import { KeyRound, Link2, Lock, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
 const BADGE_STYLES = {
-  encrypted: "border-sky-500/35 bg-sky-500/10 text-sky-200",
-  onchain: "border-violet-500/35 bg-violet-500/10 text-violet-200",
-  walrus: "border-emerald-500/35 bg-emerald-500/10 text-emerald-200",
-  "local-decrypt": "border-amber-500/35 bg-amber-500/10 text-amber-200",
-  wallet: "border-slate-500/50 bg-slate-500/10 text-slate-200",
+  encrypted: "border-warning/35 bg-warning/10 text-warning",
+  onchain: "border-primary/35 bg-primary/10 text-primary",
+  walrus: "border-success/35 bg-success/10 text-success",
+  "local-decrypt": "border-border bg-muted text-muted-foreground",
+  wallet: "border-border bg-muted text-muted-foreground",
 } as const;
 
 export type TrustBadgeKind = keyof typeof BADGE_STYLES;
 
 const BADGE_ICONS: Record<TrustBadgeKind, typeof Lock> = {
-  encrypted: Lock,
+  encrypted: ShieldAlert,
   onchain: Link2,
   walrus: ShieldCheck,
   "local-decrypt": KeyRound,
@@ -23,10 +23,10 @@ const BADGE_ICONS: Record<TrustBadgeKind, typeof Lock> = {
 };
 
 const BADGE_LABELS: Record<TrustBadgeKind, string> = {
-  encrypted: "Encrypted",
+  encrypted: "Treat as public",
   onchain: "On-chain rules",
   walrus: "Walrus storage",
-  "local-decrypt": "Local decrypt",
+  "local-decrypt": "Opens in browser",
   wallet: "Wallet-gated",
 };
 

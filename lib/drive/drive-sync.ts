@@ -274,5 +274,5 @@ export function scheduleDriveStatePush(snapshot: DriveStateSnapshot, delayMs = 1
 }
 
 export function notifyDriveSyncSuccess() {
-  toast.success("Drive layout synced to Walrus + Sui — survives browser clears.", { duration: 4000 });
+  toast.success("Drive layout synced to Walrus and Sui. It survives browser clears.", { duration: 4000 });
 }

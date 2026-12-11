@@ -24,6 +24,11 @@ import { DriveStateSync } from "@/components/drive/DriveStateSync";
 import { StorageRentPanel } from "@/components/drive/StorageRentPanel";
 import { selectExpiredRentFiles } from "@/lib/drive/storage-display";
 import { ShareModal } from "@/components/drive/ShareModal";
+import { OverviewPanel } from "@/components/drive/views/OverviewPanel";
+import { MarketplacePanel } from "@/components/drive/views/MarketplacePanel";
+import { ActivityPanel } from "@/components/drive/views/ActivityPanel";
+import { VerificationPanel } from "@/components/drive/views/VerificationPanel";
+import { SettingsPanel } from "@/components/drive/views/SettingsPanel";
 
 import type { ShareTarget } from "@/components/drive/share-target";
 
@@ -32,7 +37,6 @@ import { SharedOutPanel } from "@/components/drive/SharedOutPanel";
 import { UploadZone } from "@/components/drive/UploadZone";
 
 import { useDriveSearch } from "@/components/drive/DriveSearchProvider";
-import { MobileDriveNav } from "@/components/drive/MobileDriveNav";
 import { Sidebar, type DriveView } from "@/components/drive/sidebar";
 import { ViewTrustBanner, type DriveTrustView } from "@/components/drive/trust";
 import type { ShareInvitationView } from "@/components/drive/types";
@@ -115,31 +119,37 @@ import { shortenAddress } from "@/lib/utils";
 
 
 const VIEW_HEADINGS: Record<DriveView, string> = {
-
+  overview: "Overview",
   "my-drive": "My Drive",
-
+  shared: "Shared by Me",
+  received: "Shared With Me",
+  marketplace: "Access Marketplace",
+  activity: "Activity",
+  verification: "Verification",
+  settings: "Settings",
   trash: "Trash",
-
-  shared: "Shared",
-
-  received: "Received",
-
   "storage-rent": "Storage rent",
-
 };
 
-const VIEW_TRUST_MAP: Record<DriveView, DriveTrustView> = {
+const VIEW_DESCRIPTIONS: Partial<Record<DriveView, string>> = {
+  overview: "Your drive at a glance: stored files, storage rent and recent on-chain actions.",
+  "my-drive": "Files you have uploaded. Share, rename, renew or delete them here.",
+  shared: "Files you have shared with other wallets. Revoke or restore access at any time.",
+  received: "Files other wallets have shared with you. Accept an invitation to keep access.",
+  marketplace: "Programmable, paid access to your files. Coming soon.",
+  activity: "Local record of your drive actions, with transaction digests.",
+  verification: "On-chain proof for your drive: network status and recent digests.",
+  settings: "Appearance, network and wallet settings.",
+  trash: "Items moved to Trash. Restored or permanently removed from here.",
+  "storage-rent": "Walrus storage rent. Renew blobs before they expire.",
+};
 
+const VIEW_TRUST_MAP: Partial<Record<DriveView, DriveTrustView>> = {
   "my-drive": "my-drive",
-
   trash: "trash",
-
   shared: "shared",
-
   received: "received",
-
   "storage-rent": "storage-rent",
-
 };
 
 
@@ -158,7 +168,7 @@ export default function DashboardPage() {
 
   const driveSearch = useDriveSearch();
 
-  const [currentView, setCurrentView] = useState<DriveView>("my-drive");
+  const [currentView, setCurrentView] = useState<DriveView>("overview");
 
   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
 
@@ -381,7 +391,7 @@ export default function DashboardPage() {
 
       if (file.isWalrusBlob && !file.deletable) {
 
-        toast.success(`"${file.name}" removed from DecenDrive.`, {
+        toast.success(`"${file.name}" removed from ARCIVE.`, {
 
           description:
 
@@ -810,8 +820,8 @@ export default function DashboardPage() {
 
         toast.success(
           candidates.length === 1
-            ? `"${candidates[0].name}" storage rent renewed — file restored to your drive.`
-            : `Storage rent renewed for ${candidates.length} files — restored to your drive.`,
+            ? `"${candidates[0].name}" storage rent renewed. File restored to your drive.`
+            : `Storage rent renewed for ${candidates.length} files. Restored to your drive.`,
           { id: toastId, duration: 5000 },
         );
 
@@ -897,11 +907,11 @@ export default function DashboardPage() {
 
         } else if (uniqueFiles.length === 1) {
 
-          toast.success(`"${uniqueFiles[0].name}" deleted — moved to Trash on-chain.`, { id: toastId });
+          toast.success(`"${uniqueFiles[0].name}" moved to Trash on-chain.`, { id: toastId });
 
         } else if (uniqueFiles.length > 1) {
 
-          toast.success(`${uniqueFiles.length} items deleted — moved to Trash on-chain.`, { id: toastId });
+          toast.success(`${uniqueFiles.length} items moved to Trash on-chain.`, { id: toastId });
 
         } else {
 
@@ -1274,17 +1284,13 @@ export default function DashboardPage() {
 
     <div className="min-h-screen bg-background">
 
-      <TopNavbar />
+      <TopNavbar
+        currentView={currentView}
+        expiredRentCount={expiredRentCount}
+        onViewChange={setCurrentView}
+      />
 
-      <div className="border-b border-border/60 bg-background px-3 py-2 lg:hidden">
-        <MobileDriveNav
-          currentView={currentView}
-          expiredRentCount={expiredRentCount}
-          onViewChange={setCurrentView}
-        />
-      </div>
-
-      <div className="flex min-h-[calc(100vh-4rem)]">
+      <div className="flex min-h-[calc(100vh-3.5rem)]">
 
         <Sidebar
           currentView={currentView}
@@ -1292,25 +1298,28 @@ export default function DashboardPage() {
           onViewChange={setCurrentView}
         />
 
-        <main className="min-w-0 flex-1 space-y-4 p-3 sm:space-y-6 sm:p-4 md:p-6">
+        <main className="min-w-0 flex-1 space-y-4 px-3 py-4 sm:space-y-6 sm:px-5 md:px-8 md:py-6">
 
           <div className="mb-2 flex flex-col gap-2">
 
             <div className="flex flex-wrap items-center gap-3">
 
-              <h1 className="text-xl font-semibold tracking-tight">{VIEW_HEADINGS[currentView]}</h1>
+              <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{VIEW_HEADINGS[currentView]}</h1>
 
-              <Badge variant="secondary">
+              <Badge variant="muted">
 
-                {account ? `Wallet: ${shortenAddress(account.address)}` : "Wallet: not connected"}
+                {account ? `Wallet · ${shortenAddress(account.address)}` : "Not connected"}
 
               </Badge>
 
             </div>
+            {VIEW_DESCRIPTIONS[currentView] ? (
+              <p className="text-sm text-muted-foreground">{VIEW_DESCRIPTIONS[currentView]}</p>
+            ) : null}
 
             {currentView === "trash" && (
 
-              <p className="text-sm font-bold text-amber-200">
+              <p className="text-sm font-medium text-warning">
 
                 Items in Trash are deleted permanently after {TRASH_RETENTION_DAYS} days.
 
@@ -1318,11 +1327,29 @@ export default function DashboardPage() {
 
             )}
 
-            {currentView !== "my-drive" && currentView !== "storage-rent" && (
-              <ViewTrustBanner view={VIEW_TRUST_MAP[currentView]} />
-            )}
+            {currentView !== "my-drive" && currentView !== "storage-rent" && VIEW_TRUST_MAP[currentView] ? (
+              <ViewTrustBanner view={VIEW_TRUST_MAP[currentView]!} />
+            ) : null}
 
           </div>
+
+          {currentView === "overview" && (
+            <OverviewPanel
+              address={address}
+              files={decoratedOwned}
+              isLoading={!ownedQuery.isFetched}
+              isConnected={isConnected}
+              expiredRentCount={expiredRentCount}
+              onOpenDrive={() => setCurrentView("my-drive")}
+              onOpenStorageRent={() => setCurrentView("storage-rent")}
+              onOpenShared={() => setCurrentView("shared")}
+            />
+          )}
+
+          {currentView === "marketplace" && <MarketplacePanel />}
+          {currentView === "activity" && <ActivityPanel isConnected={isConnected} />}
+          {currentView === "verification" && <VerificationPanel isConnected={isConnected} />}
+          {currentView === "settings" && <SettingsPanel />}
 
           {currentView === "my-drive" && (
             <>

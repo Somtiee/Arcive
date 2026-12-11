@@ -28,7 +28,7 @@ type StorageRentPanelProps = {
 
 function formatBytes(bytes: number) {
   if (!bytes) {
-    return "—";
+    return "-";
   }
   const sizes = ["B", "KB", "MB", "GB"];
   const index = Math.floor(Math.log(bytes) / Math.log(1024));

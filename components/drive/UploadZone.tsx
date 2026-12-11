@@ -371,7 +371,7 @@ export function UploadZone({
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1">
               <Coins className="h-3.5 w-3.5" />
-              Storage: {walFunding ? `~${formatWal(walFunding.requiredWalMist)}` : "—"} · App fee: {appFeeSuiLabel} + gas
+              Storage: {walFunding ? `~${formatWal(walFunding.requiredWalMist)}` : "Calculating"} · App fee: {appFeeSuiLabel} + gas
             </span>
             <span>Pay storage with WAL and fees with SUI from your own wallet.</span>
             <span>Flow: Checking WAL → Encrypting → Uploading → Registering</span>

@@ -158,7 +158,7 @@ export function useFileActions(
       link.download = file.name;
       link.click();
       URL.revokeObjectURL(url);
-      toast.success("Downloaded — decrypted locally on your device.");
+      toast.success("Downloaded and decrypted on your device.");
     } catch (error) {
       toast.dismiss(toastId);
       const message = error instanceof Error ? error.message : "Download failed.";

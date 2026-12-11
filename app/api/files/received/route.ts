@@ -567,7 +567,7 @@ export async function GET(request: NextRequest) {
 
         warning:
 
-          "Showing your last loaded list — Sui RPC is busy. Tap Retry in a moment for a fresh sync.",
+          "Showing your last loaded list. Sui RPC is busy. Tap Retry in a moment for a fresh sync.",
 
       });
 

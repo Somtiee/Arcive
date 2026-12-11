@@ -165,7 +165,7 @@ type ReceivedPanelProps = {
 function friendlyLoadError(error: unknown) {
   const message = error instanceof Error ? error.message : "";
   if (message.includes("429") || message.toLowerCase().includes("rate") || message.includes("busy")) {
-    return "Sui network is busy. Your files are still on-chain — wait a few seconds and tap Retry.";
+    return "Sui network is busy. Your files are still on-chain. Wait a few seconds and tap Retry.";
   }
   if (message) {
     return message;
@@ -677,7 +677,7 @@ export function ReceivedPanel({
     return (
       <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-6 text-center">
         <p className="text-sm text-amber-100">
-          We could not reach Sui mainnet right now. Your share invitations are still in your wallet —
+          We could not reach Sui mainnet right now. Your share invitations are still in your wallet and
           nothing was deleted.
         </p>
         <p className="mt-2 text-xs text-amber-200/90">{friendlyLoadError(query.error)}</p>
@@ -711,7 +711,7 @@ export function ReceivedPanel({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
           <span>
             {query.data?.warning ??
-              "Showing your last loaded list — Sui RPC is busy. Tap Retry sync in a moment."}
+              "Showing your last loaded list. Sui RPC is busy. Tap Retry sync in a moment."}
           </span>
           <Button type="button" size="sm" variant="outline" onClick={() => void query.refetch()}>
             Retry sync

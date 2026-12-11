@@ -100,7 +100,7 @@ type DriveExplorerProps = {
 
 function formatBytes(bytes: number) {
   if (!bytes) {
-    return "—";
+    return "-";
   }
   const sizes = ["B", "KB", "MB", "GB"];
   const index = Math.floor(Math.log(bytes) / Math.log(1024));
@@ -763,7 +763,7 @@ export function DriveExplorer({
             {selectedFileIds.size + selectedFolderIds.size} selected
             {isTrashView
               ? ""
-              : " — Ctrl+X cut · Ctrl+C copy · Ctrl+V paste"}
+              : " · Ctrl+X cut · Ctrl+C copy · Ctrl+V paste"}
           </span>
           {isTrashView && onRestore ? (
             <button
@@ -796,7 +796,7 @@ export function DriveExplorer({
         <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-primary/5 px-4 py-2 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <Scissors className="h-3.5 w-3.5" />
-            {clipboard.items.length} item{clipboard.items.length === 1 ? "" : "s"} on clipboard — Ctrl+V to
+            {clipboard.items.length} item{clipboard.items.length === 1 ? "" : "s"} on clipboard. Press Ctrl+V to
             paste here
           </span>
           <button type="button" onClick={() => setClipboard(null)} className="hover:text-foreground">
@@ -1088,7 +1088,7 @@ function ListView(props: ViewProps) {
                   format(new Date(folder.createdAt), "MMM d, yyyy")
                 )}
               </td>
-              <td className="hidden px-2 py-2.5 text-muted-foreground sm:table-cell">—</td>
+              <td className="hidden px-2 py-2.5 text-muted-foreground sm:table-cell">-</td>
               <td className="px-1 py-2.5 text-right sm:px-2">
                 <div className="flex justify-end opacity-70 transition group-hover:opacity-100">
                   <ItemMenu items={folderMenu(folder)} />
