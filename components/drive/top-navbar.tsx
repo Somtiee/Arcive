@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Upload } from "lucide-react";
+import { Activity, ChevronRight, ShieldCheck, Upload } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 
@@ -39,6 +39,20 @@ export function TopNavbar({
       <Breadcrumbs currentView={currentView} />
 
       <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+        <Link
+          href="/verification"
+          className="hidden items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground md:inline-flex"
+          title="Verification Centre"
+        >
+          <ShieldCheck className="h-4 w-4" /> Verify
+        </Link>
+        <Link
+          href="/activity"
+          className="hidden items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground md:inline-flex"
+          title="Unified activity"
+        >
+          <Activity className="h-4 w-4" /> Activity
+        </Link>
         <Button
           type="button"
           size="sm"

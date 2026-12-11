@@ -8,6 +8,9 @@ import { OnboardingBanner } from "@/components/account/onboarding-banner";
 import { DRIVE_VIEW_LABEL, DRIVE_VIEWS, Sidebar, type DriveView } from "@/components/drive/sidebar";
 import { TopNavbar } from "@/components/drive/top-navbar";
 import { SettingsPanel } from "@/components/drive/views/SettingsPanel";
+import { MarketplaceView } from "@/components/marketplace/marketplace-view";
+import { PurchasesView } from "@/components/marketplace/purchases-view";
+import { SalesView } from "@/components/marketplace/sales-view";
 import { FilesView } from "@/components/storage/files-view";
 import { LegacyView } from "@/components/storage/legacy-view";
 import { NetworkPanel } from "@/components/storage/network-status";
@@ -21,6 +24,9 @@ import { shortenAddress } from "@/lib/utils";
 const VIEW_DESCRIPTIONS: Record<DriveView, string> = {
   files: "Files you uploaded through Morse to Walrus. Open, share, renew or delete them here.",
   shared: "Files other Sui wallets shared with you. Access is checked on chain every time you open one.",
+  marketplace: "Paid access to encrypted files published by other creators. Buyers pay USDC on Arc; sellers grant access on Morse.",
+  purchases: "Access listings you have paid for. Each row shows whether the Sui authorisation has landed yet.",
+  sales: "Access listings you have published, pending access requests, and your completed sales.",
   trash: "Files hidden from My files. They stay stored until you delete them permanently.",
   network: "The active network profile and which storage capabilities passed their live checks.",
   legacy: "Files from the old DecenDrive scheme. They are exposed and are shown read-only.",
@@ -78,6 +84,9 @@ export default function DashboardPage() {
 
           {currentView === "files" ? <FilesView /> : null}
           {currentView === "shared" ? <SharedView /> : null}
+          {currentView === "marketplace" ? <MarketplaceView /> : null}
+          {currentView === "purchases" ? <PurchasesView /> : null}
+          {currentView === "sales" ? <SalesView pendingClaim={params.get("claim")} /> : null}
           {currentView === "trash" ? <TrashView /> : null}
           {currentView === "network" ? <NetworkPanel /> : null}
           {currentView === "legacy" ? <LegacyView /> : null}

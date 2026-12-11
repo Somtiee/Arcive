@@ -105,7 +105,45 @@ the Walrus system object and the relay's tip config at the moment of upload or r
 the app says how much is needed and stops. There is no DEX, no swap and no auto-conversion (Tatum and Cetus are
 not used). ARCIVE adds no fee of its own.
 
+## Payments on Arc
+
+Paid file access is handled by `ArciveMarketplace` on Arc (see `ARC-PAYMENTS.md` and
+`CONTRACT-SECURITY.md`). Solidity source and Foundry tests live under `contracts-evm/`; the
+Next.js integration is in `lib/arc/` (`marketplace.ts`, `payments.ts`, `transactions.ts`,
+`use-marketplace.ts`, `abi.ts`) and `components/payments/*`. USDC is Arc's native gas token;
+prices are 18-decimal native USDC via `msg.value` and the contract never touches the 6-decimal
+ERC-20 view. Settlement is non-custodial and atomic within a single Arc transaction; Sui access
+grants are delivered separately, and the UI shows that boundary explicitly.
+
+## Verification Centre, activity and analytics
+
+Phase 07 adds three surfaces over the existing integrations: `/verification` (per-file and per-purchase independent checks), `/activity` (unified Arc + Sui + local timeline) and `/receipt` (public, fragment-encoded shareable receipts). Every check is tagged with its source (Arc chain, Sui chain, Morse, Walrus, Local compute, ARCIVE index) and a mixed set of checks is never collapsed to a single "verified" badge. See `VERIFICATION-CENTRE.md` for the full source table.
+
+New modules:
+
+- `lib/verification/{sources,arc-verification,file-verification,sui-verification,receipt,share-receipt}.ts`
+- `lib/activity/{types,aggregate}.ts`
+- `lib/analytics/compute.ts`
+- `app/{verification,activity,receipt}/page.tsx` plus `components/{verification,activity}/*`.
+
+## Access Marketplace
+
+Phase 06 layers paid file access on top of the Phase 05 marketplace contract and the existing
+Morse/Seal stack. Flow: creator lists an encrypted file → buyer pays USDC on Arc → buyer signs an
+`AccessClaim` with their Sui wallet → seller verifies the claim and calls `Morse.addRecipient` →
+buyer downloads via the existing Seal flow. Cross-chain state is tracked in a local purchase
+store, discovery scans recent `ListingCreated` events, paid private listings are hard-disabled on
+Mainnet (no Seal). Full details in `ACCESS-MARKETPLACE.md`.
+
+New modules:
+
+- `lib/arc/{listing-metadata,purchase-store,access-claim,listing-discovery,marketplace-capabilities,use-access-claim}.ts`
+- `components/marketplace/*`: `marketplace-view`, `listing-card`, `listing-detail-dialog`,
+  `create-listing-dialog`, `sales-view`, `purchases-view`.
+
 ## Not built yet
 
-- The payment marketplace on Arc.
+- A dedicated marketplace indexer (listings are discovered by log scan).
+- Shared off-chain listing-metadata channel (metadata is seller-local for now).
+- Cross-chain atomicity or verifier-backed escrow between Arc payments and Sui access.
 - Private storage on Mainnet (see `MAINNET-READINESS.md`).

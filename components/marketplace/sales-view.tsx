@@ -1,0 +1,339 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { CheckCircle2, Loader2, UserPlus, Store } from "lucide-react";
+import * as React from "react";
+import { toast } from "sonner";
+import { useAccount } from "wagmi";
+
+import { CATEGORY_LABEL } from "@/components/marketplace/category";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  ListingStatusBadge,
+  SettlementStatusBadge,
+} from "@/components/payments/listing-status-badge";
+import { verifyAccessClaimFromString, decodeSignedClaim } from "@/lib/arc/use-access-claim";
+import {
+  discoverRecentListings,
+  type DiscoveredListing,
+} from "@/lib/arc/listing-discovery";
+import { useListingMetadataList } from "@/lib/arc/listing-metadata";
+import { formatUsdcDisplay } from "@/lib/arc/payments";
+import {
+  buildPurchaseKey,
+  putPurchase,
+  stateLabel,
+  transitionPurchase,
+  usePurchases,
+  type PurchaseRecord,
+} from "@/lib/arc/purchase-store";
+import { useDeactivateListing } from "@/lib/arc/use-marketplace";
+import { getNetworkConfig } from "@/lib/config/networks";
+import { useStorageEngine } from "@/lib/storage/use-storage-engine";
+import { shortenAddress } from "@/lib/utils";
+
+/**
+ * Seller dashboard: My listings, Pending authorisations, Completed sales.
+ * Claim import URL: /dashboard?view=sales&claim=<encoded>
+ */
+export function SalesView({ pendingClaim }: { pendingClaim?: string | null }) {
+  const { address: arcAddress } = useAccount();
+  const tier = getNetworkConfig().arc.tier;
+  const metadataList = useListingMetadataList(tier, arcAddress ?? null);
+  const purchases = usePurchases("seller", arcAddress ?? null);
+
+  const listings = useQuery({
+    queryKey: ["marketplace", "my-listings", tier, arcAddress],
+    enabled: !!arcAddress,
+    queryFn: () =>
+      discoverRecentListings({ limit: 80, includeInactive: true, seller: arcAddress as `0x${string}` }),
+    staleTime: 20_000,
+  });
+
+  if (!arcAddress) {
+    return <EmptyState title="Connect your Arc wallet" description="Sign in with Arc to manage your listings and sales." />;
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PendingClaimImporter initialClaim={pendingClaim ?? null} />
+
+      <section>
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+          <UserPlus className="h-4 w-4" /> Pending access requests
+        </h2>
+        <PendingAuthorizations purchases={purchases} />
+      </section>
+
+      <section>
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+          <Store className="h-4 w-4" /> My listings
+        </h2>
+        {listings.isLoading ? (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+          </div>
+        ) : (listings.data?.length ?? 0) === 0 ? (
+          <EmptyState title="No listings yet" description="Open a file from My files and choose Create listing." />
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {(listings.data ?? []).map((l) => (
+              <SellerListingCard key={l.listingId.toString()} listing={l} metadataList={metadataList} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section>
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+          <CheckCircle2 className="h-4 w-4" /> Completed purchases
+        </h2>
+        <CompletedPurchases purchases={purchases} />
+      </section>
+    </div>
+  );
+}
+
+function SellerListingCard({
+  listing,
+  metadataList,
+}: {
+  listing: DiscoveredListing;
+  metadataList: ReturnType<typeof useListingMetadataList>;
+}) {
+  const meta = metadataList.find((m) => m.listingId === listing.listingId.toString()) ?? null;
+  const { state, deactivate } = useDeactivateListing();
+  const inflight = state.status === "awaiting_signature" || state.status === "pending" || state.status === "preparing";
+
+  async function onDeactivate() {
+    try {
+      await deactivate(listing.listingId);
+      toast.success("Listing deactivated.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not deactivate.");
+    }
+  }
+
+  return (
+    <Card className="flex flex-col gap-3 p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="text-sm font-semibold">{meta?.title || `Listing #${listing.listingId.toString()}`}</div>
+          <div className="text-xs text-muted-foreground">
+            {meta ? CATEGORY_LABEL[meta.category] : "—"} · {formatUsdcDisplay(listing.price)}
+          </div>
+        </div>
+        <ListingStatusBadge active={listing.active} />
+      </div>
+      {meta ? <p className="text-xs text-muted-foreground line-clamp-2">{meta.description}</p> : null}
+      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+        <span className="font-mono">#{listing.listingId.toString()}</span>
+        {listing.active ? (
+          <Button size="sm" variant="ghost" onClick={onDeactivate} disabled={inflight}>
+            {inflight ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            Deactivate
+          </Button>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
+
+function PendingAuthorizations({ purchases }: { purchases: PurchaseRecord[] }) {
+  const pending = purchases.filter((p) => p.state === "payment_confirmed" || p.state === "access_pending" || p.state === "authorization_failed");
+  if (pending.length === 0) {
+    return (
+      <EmptyState
+        title="No pending requests"
+        description="When a buyer pays and submits an access claim, they'll show up here for you to authorise."
+      />
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      {pending.map((p) => (
+        <PendingAuthorizationRow key={p.key} purchase={p} />
+      ))}
+    </div>
+  );
+}
+
+function PendingAuthorizationRow({ purchase }: { purchase: PurchaseRecord }) {
+  const engine = useStorageEngine();
+  const { address: arcAddress } = useAccount();
+  const [working, setWorking] = React.useState(false);
+
+  async function authorise() {
+    if (!arcAddress) return;
+    if (!purchase.morseFileId) {
+      toast.error("No Morse file id on this purchase. Link the file via your listing metadata first.");
+      return;
+    }
+    if (!purchase.buyerSuiAddress) {
+      toast.error("No verified Sui recipient on this purchase.");
+      return;
+    }
+    try {
+      setWorking(true);
+      transitionPurchase("seller", arcAddress, purchase.key, "authorization_submitted");
+      const adapter = await engine.createAdapter();
+      const result = await adapter.addRecipient(purchase.morseFileId, purchase.buyerSuiAddress);
+      // Morse SDK returns an execution result including digest
+      const digest = (result as unknown as { digest?: string })?.digest ?? null;
+      transitionPurchase("seller", arcAddress, purchase.key, "access_granted", {
+        suiAuthorizationDigest: digest,
+      }, "Buyer added as Morse recipient.");
+      toast.success("Buyer authorised on Morse. They can now decrypt the file.");
+    } catch (err) {
+      transitionPurchase("seller", arcAddress, purchase.key, "authorization_failed", undefined, err instanceof Error ? err.message : "Authorisation failed.");
+      toast.error(err instanceof Error ? err.message : "Could not authorise buyer.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  return (
+    <Card className="p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col gap-1">
+          <div className="text-sm font-semibold">Listing #{purchase.listingId}</div>
+          <div className="text-xs text-muted-foreground">
+            Buyer <code className="font-mono">{shortenAddress(purchase.buyerArcAddress)}</code>
+            {" · "}Sui <code className="font-mono">{shortenAddress(purchase.buyerSuiAddress ?? "—", 6)}</code>
+            {" · "}{formatUsdcDisplay(BigInt(purchase.priceWei))}
+          </div>
+        </div>
+        <SettlementStatusBadge
+          status={purchase.state === "authorization_failed" ? "failed" : "access-pending"}
+        />
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <Button size="sm" onClick={authorise} disabled={working}>
+          {working ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+          Authorise buyer on Morse
+        </Button>
+        <Badge variant="muted">{stateLabel(purchase.state)}</Badge>
+      </div>
+    </Card>
+  );
+}
+
+function CompletedPurchases({ purchases }: { purchases: PurchaseRecord[] }) {
+  const done = purchases.filter((p) => p.state === "access_granted" || p.state === "completed");
+  if (done.length === 0) {
+    return <EmptyState title="No completed sales yet" description="Authorised purchases will appear here." />;
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      {done.map((p) => (
+        <div key={p.key} className="flex items-center justify-between rounded-md border border-border bg-surface p-3 text-xs">
+          <div>
+            <div className="text-sm text-foreground">Listing #{p.listingId}</div>
+            <div className="text-muted-foreground">
+              Buyer <code className="font-mono">{shortenAddress(p.buyerArcAddress)}</code> · {formatUsdcDisplay(BigInt(p.priceWei))}
+            </div>
+          </div>
+          <SettlementStatusBadge status="access-granted" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PendingClaimImporter({ initialClaim }: { initialClaim: string | null }) {
+  const { address: arcAddress } = useAccount();
+  const tier = getNetworkConfig().arc.tier;
+  const [value, setValue] = React.useState(initialClaim ?? "");
+  const [working, setWorking] = React.useState(false);
+  const autoImportDone = React.useRef(false);
+
+  const importClaim = React.useCallback(
+    async (encoded: string) => {
+      if (!arcAddress) return;
+      try {
+        setWorking(true);
+        const { claim } = await verifyAccessClaimFromString(encoded, arcAddress as `0x${string}`);
+        const key = buildPurchaseKey(tier, claim.listingId, claim.arcTxHash, claim.buyerArc);
+        // Look up the seller's listing metadata (if present) to find the morseFileId.
+        const sellerMeta = typeof window !== "undefined"
+          ? JSON.parse(localStorage.getItem(`arcive:listing-metadata:v1:${tier}:${arcAddress.toLowerCase()}`) ?? "{}")
+          : {};
+        const items: Array<{ listingId: string; morseFileId: string }> = sellerMeta?.items ?? [];
+        const morseFileId = items.find((i) => i.listingId === claim.listingId)?.morseFileId ?? null;
+        putPurchase("seller", arcAddress, {
+          key,
+          tier,
+          purchaseId: claim.purchaseId,
+          listingId: claim.listingId,
+          arcTxHash: claim.arcTxHash,
+          buyerArcAddress: claim.buyerArc,
+          sellerArcAddress: arcAddress.toLowerCase(),
+          priceWei: "0", // actual amount is on chain; a later refinement reads it.
+          morseFileId,
+          buyerSuiAddress: claim.buyerSui,
+          suiAuthorizationDigest: null,
+          state: "payment_confirmed",
+          history: [{ at: Date.now(), state: "payment_confirmed", note: "Claim imported from buyer." }],
+          updatedAt: Date.now(),
+        });
+        toast.success(`Access claim imported from ${shortenAddress(claim.buyerArc)}`);
+        setValue("");
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Claim could not be verified.");
+      } finally {
+        setWorking(false);
+      }
+    },
+    [arcAddress, tier],
+  );
+
+  // Auto-import once if the URL carried a claim and we have a wallet.
+  React.useEffect(() => {
+    if (!initialClaim || !arcAddress || autoImportDone.current) return;
+    autoImportDone.current = true;
+    void importClaim(initialClaim);
+  }, [initialClaim, arcAddress, importClaim]);
+
+  function peek() {
+    try {
+      const decoded = decodeSignedClaim(value.trim());
+      return decoded.claim;
+    } catch {
+      return null;
+    }
+  }
+  const preview = value ? peek() : null;
+
+  return (
+    <Card className="flex flex-col gap-2 p-4">
+      <h3 className="text-sm font-semibold">Import access claim</h3>
+      <p className="text-xs text-muted-foreground">
+        Paste the URL or claim code the buyer sent after paying. ARCIVE re-fetches the Arc transaction,
+        verifies the Sui signature, and queues the authorisation.
+      </p>
+      <div className="flex gap-2">
+        <Input value={value} onChange={(e) => setValue(e.target.value)} placeholder="arcive://claim or ?claim=…" />
+        <Button onClick={() => importClaim(extractClaim(value))} disabled={!value || working}>
+          {working ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          Verify & import
+        </Button>
+      </div>
+      {preview ? (
+        <p className="text-[11px] text-muted-foreground">
+          Claim previews: purchase #{preview.purchaseId}, listing #{preview.listingId}, Sui{" "}
+          <code className="font-mono">{shortenAddress(preview.buyerSui, 6)}</code>
+        </p>
+      ) : null}
+    </Card>
+  );
+}
+
+function extractClaim(input: string): string {
+  const t = input.trim();
+  const m = t.match(/[?&]claim=([^&\s]+)/);
+  return m ? decodeURIComponent(m[1]) : t;
+}

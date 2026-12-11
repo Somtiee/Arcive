@@ -1,0 +1,306 @@
+"use client";
+
+import { Lock, Globe, Loader2 } from "lucide-react";
+import * as React from "react";
+import { toast } from "sonner";
+import { useAccount, useChainId } from "wagmi";
+
+import { CATEGORY_LABEL } from "@/components/marketplace/category";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
+import { SettlementStatusBadge } from "@/components/payments/listing-status-badge";
+import { PurchaseSummary } from "@/components/payments/purchase-summary";
+import { useSignAccessClaim } from "@/lib/arc/use-access-claim";
+import { encodeSignedClaim, buildClaimShareUrl } from "@/lib/arc/access-claim";
+import type { DiscoveredListing } from "@/lib/arc/listing-discovery";
+import type { ListingMetadata } from "@/lib/arc/listing-metadata";
+import { readListing } from "@/lib/arc/marketplace";
+import { formatUsdcDisplay } from "@/lib/arc/payments";
+import { usePurchaseListing } from "@/lib/arc/use-marketplace";
+import {
+  buildPurchaseKey,
+  putPurchase,
+  transitionPurchase,
+  type PurchaseRecord,
+} from "@/lib/arc/purchase-store";
+import { arcTxExplorerUrl } from "@/lib/arc/transactions";
+import { getConfiguredArcChain } from "@/lib/arc/wagmi";
+import { getNetworkConfig } from "@/lib/config/networks";
+import { useActiveProfile } from "@/lib/profile/use-profile";
+import { shortenAddress } from "@/lib/utils";
+
+/**
+ * Buyer-facing detail + purchase flow. On successful purchase, the user is prompted to sign an
+ * access claim with their Sui wallet, which they hand to the seller via a URL.
+ */
+export function ListingDetailDialog({
+  listing,
+  meta,
+  onClose,
+}: {
+  listing: DiscoveredListing;
+  meta: ListingMetadata | null;
+  onClose(): void;
+}) {
+  const { address: arcAddress } = useAccount();
+  const chainId = useChainId();
+  const configuredChain = getConfiguredArcChain();
+  const onWrongChain = chainId !== undefined && chainId !== configuredChain.id;
+  const profile = useActiveProfile();
+  const tier = getNetworkConfig().arc.tier;
+
+  const { state, purchase, reset } = usePurchaseListing();
+  const signClaim = useSignAccessClaim();
+  const [signedPayload, setSignedPayload] = React.useState<string | null>(null);
+  const [signing, setSigning] = React.useState(false);
+
+  const title = meta?.title || `Listing #${listing.listingId.toString()}`;
+  const encrypted = meta?.encryption === "seal";
+  const sellerIsSelf = arcAddress && arcAddress.toLowerCase() === listing.seller.toLowerCase();
+
+  async function confirmPurchase() {
+    if (!arcAddress) return toast.error("Connect your Arc wallet first.");
+    if (onWrongChain) return toast.error(`Switch to ${configuredChain.name} first.`);
+    if (!profile?.linkedSui?.verified) {
+      return toast.error("Link a verified Sui identity first (Settings → Link Sui).");
+    }
+    if (sellerIsSelf) return toast.error("You cannot purchase your own listing.");
+
+    const fresh = await readListing(listing.listingId);
+    if (!fresh.active) return toast.error("Listing is no longer active.");
+    if (fresh.price !== listing.price) {
+      toast.message("Price changed — review before buying.");
+      return;
+    }
+
+    const draftKey = buildPurchaseKey(tier, listing.listingId.toString(), null, arcAddress);
+    const base: PurchaseRecord = {
+      key: draftKey,
+      tier,
+      purchaseId: null,
+      listingId: listing.listingId.toString(),
+      arcTxHash: null,
+      buyerArcAddress: arcAddress.toLowerCase(),
+      sellerArcAddress: listing.seller.toLowerCase(),
+      priceWei: fresh.price.toString(),
+      morseFileId: meta?.morseFileId ?? null,
+      buyerSuiAddress: profile.linkedSui.address,
+      suiAuthorizationDigest: null,
+      state: "awaiting_payment",
+      history: [{ at: Date.now(), state: "awaiting_payment" }],
+      updatedAt: Date.now(),
+    };
+    putPurchase("buyer", arcAddress, base);
+
+    try {
+      const result = await purchase(listing.listingId, fresh.price);
+      const hash = state.status === "success" ? state.hash : undefined;
+      const txHash = hash ?? ("" as `0x${string}`);
+      // Finalise the local record with the real purchaseId and tx hash.
+      const finalKey = buildPurchaseKey(tier, listing.listingId.toString(), txHash || null, arcAddress);
+      putPurchase("buyer", arcAddress, {
+        ...base,
+        key: finalKey,
+        purchaseId: result.purchaseId.toString(),
+        arcTxHash: txHash || null,
+        state: "payment_confirmed",
+        history: [...base.history, { at: Date.now(), state: "payment_submitted" }, { at: Date.now(), state: "payment_confirmed" }],
+      });
+      toast.success("Payment confirmed on Arc.");
+    } catch (err) {
+      const draft = buildPurchaseKey(tier, listing.listingId.toString(), null, arcAddress);
+      transitionPurchase("buyer", arcAddress, draft, "payment_failed", undefined, err instanceof Error ? err.message : "Payment failed");
+      // state.error renders below.
+    }
+  }
+
+  async function doSignClaim() {
+    if (!arcAddress) return;
+    if (state.status !== "success") return;
+    try {
+      setSigning(true);
+      const signed = await signClaim({
+        purchaseId: state.result.purchaseId,
+        listingId: listing.listingId,
+        arcTxHash: state.hash,
+      });
+      const encoded = encodeSignedClaim(signed);
+      setSignedPayload(encoded);
+      const url = buildClaimShareUrl(window.location.origin, encoded);
+      // Pre-copy for convenience.
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success("Access claim copied to clipboard. Send it to the seller.");
+      } catch {
+        toast.success("Access claim ready. Copy the URL below.");
+      }
+      const key = buildPurchaseKey(tier, listing.listingId.toString(), state.hash, arcAddress);
+      transitionPurchase("buyer", arcAddress, key, "access_pending", undefined, "Signed access claim ready for seller.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not sign access claim.");
+    } finally {
+      setSigning(false);
+    }
+  }
+
+  const settlement = state.status === "error"
+    ? "failed"
+    : state.status === "success"
+      ? signedPayload ? "access-pending" : "payment-confirmed"
+      : state.status === "pending"
+        ? "payment-pending"
+        : state.status === "awaiting_signature"
+          ? "awaiting-signature"
+          : "payment-pending";
+
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>
+            Listing #{listing.listingId.toString()} on {configuredChain.name}
+          </DialogDescription>
+        </DialogHeader>
+
+        {meta?.previewUrl ? (
+          <div className="aspect-[16/9] w-full overflow-hidden rounded-md border border-border">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={meta.previewUrl} alt="" className="h-full w-full object-cover" />
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap items-center gap-2">
+          {encrypted ? (
+            <Badge variant="primary">
+              <Lock className="mr-1 h-3 w-3" /> Encrypted
+            </Badge>
+          ) : (
+            <Badge variant="warning">
+              <Globe className="mr-1 h-3 w-3" /> Public
+            </Badge>
+          )}
+          {meta ? <Badge variant="outline">{CATEGORY_LABEL[meta.category]}</Badge> : null}
+          <SettlementStatusBadge status={settlement} />
+        </div>
+
+        <p className="text-sm text-muted-foreground">
+          {meta?.description || "No description provided by the seller."}
+        </p>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <KV label="Seller">{shortenAddress(listing.seller)}</KV>
+          <KV label="Price">{formatUsdcDisplay(listing.price)}</KV>
+          <KV label="Storage network">{meta?.encryption === "seal" ? "Walrus + Seal" : "Walrus (public)"}</KV>
+          <KV label="Content digest">
+            <code className="truncate font-mono text-[11px]">{listing.contentDigest}</code>
+          </KV>
+        </div>
+
+        <div className="rounded-md border border-border p-3">
+          <h4 className="mb-2 text-sm font-semibold">What you receive</h4>
+          <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+            <li>Payment settles atomically to the seller on Arc {tier}.</li>
+            <li>Your Sui wallet is then added as a recipient on Morse so Seal releases the decryption key.</li>
+            <li>Access is confirmed per-purchase on both chains; neither step is guessed.</li>
+            <li>Nothing is refunded by the contract. If Sui authorisation never arrives, contact the seller.</li>
+          </ul>
+        </div>
+
+        <PurchaseSummary listing={listing} />
+
+        {state.status !== "success" ? (
+          <Button onClick={confirmPurchase} disabled={!arcAddress || onWrongChain || sellerIsSelf || state.status === "awaiting_signature" || state.status === "pending"}>
+            {state.status === "awaiting_signature" ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" /> Confirm in wallet…
+              </>
+            ) : state.status === "pending" ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" /> Confirming on Arc…
+              </>
+            ) : (
+              <>Pay {formatUsdcDisplay(listing.price)}</>
+            )}
+          </Button>
+        ) : signedPayload ? (
+          <AccessClaimShared encoded={signedPayload} />
+        ) : (
+          <div className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3">
+            <p className="text-sm text-foreground">Payment confirmed on Arc. Next: prove your Sui wallet.</p>
+            <p className="text-xs text-muted-foreground">
+              Sign a message with your linked Sui wallet to prove you own{" "}
+              <code className="font-mono">{shortenAddress(profile?.linkedSui?.address ?? "", 6)}</code>. The
+              seller verifies this signature and authorises that Sui address on Morse.
+            </p>
+            <div className="flex items-center justify-between gap-3">
+              <Button onClick={doSignClaim} disabled={signing}>
+                {signing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                Sign access claim
+              </Button>
+              <a className="text-xs text-primary underline" href={arcTxExplorerUrl(state.hash)} target="_blank" rel="noreferrer noopener">
+                View Arc transaction
+              </a>
+            </div>
+          </div>
+        )}
+
+        {state.status === "error" ? (
+          <div className="flex items-center justify-between rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
+            <span>{state.error.message}</span>
+            <button onClick={reset} className="underline">Retry</button>
+          </div>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function KV({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-md border border-border p-3">
+      <div className="text-[11px] uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className="mt-1 text-sm text-foreground">{children}</div>
+    </div>
+  );
+}
+
+function AccessClaimShared({ encoded }: { encoded: string }) {
+  const url = typeof window === "undefined" ? "" : `${window.location.origin}/dashboard?view=sales&claim=${encoded}`;
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-emerald-600/30 bg-emerald-600/10 p-3 text-xs">
+      <p className="text-sm font-semibold text-foreground">Access claim ready</p>
+      <p className="text-muted-foreground">
+        Send this URL to the seller. The claim contains your signed Sui address; nothing confidential leaves your browser.
+      </p>
+      <code className="block truncate rounded-md border border-border bg-surface p-2 font-mono">{url}</code>
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            navigator.clipboard.writeText(url).then(
+              () => toast.success("Copied share URL"),
+              () => toast.error("Could not copy. Select and copy manually."),
+            );
+          }}
+        >
+          Copy URL
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            navigator.clipboard.writeText(encoded).then(
+              () => toast.success("Copied claim code"),
+              () => toast.error("Could not copy. Select and copy manually."),
+            );
+          }}
+        >
+          Copy claim code
+        </Button>
+      </div>
+    </div>
+  );
+}

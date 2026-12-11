@@ -15,6 +15,7 @@ import {
   Pencil,
   RefreshCw,
   Search,
+  Tag,
   Trash2,
   Upload,
   Users,
@@ -54,6 +55,8 @@ import type { ArciveFileRecord, ArciveFolder } from "@/lib/storage/types";
 import { useStorageEngine } from "@/lib/storage/use-storage-engine";
 import { cn } from "@/lib/utils";
 
+import { CreateListingDialog } from "@/components/marketplace/create-listing-dialog";
+
 import { EncryptionBadge, availabilityBadge } from "./badges";
 import { FileDetailsDialog } from "./file-details-dialog";
 import { FilePreview, saveBytes, type PreviewFile } from "./file-preview";
@@ -83,6 +86,7 @@ export function FilesView() {
   const [uploadOpen, setUploadOpen] = React.useState(false);
   const [details, setDetails] = React.useState<ArciveFileRecord | null>(null);
   const [sharing, setSharing] = React.useState<ArciveFileRecord | null>(null);
+  const [listing, setListing] = React.useState<ArciveFileRecord | null>(null);
   const [preview, setPreview] = React.useState<PreviewFile | null>(null);
   const [nameDialog, setNameDialog] = React.useState<
     { kind: "new-folder" } | { kind: "rename-folder"; folder: ArciveFolder } | { kind: "rename-file"; file: ArciveFileRecord } | null
@@ -270,6 +274,9 @@ export function FilesView() {
                         <DropdownMenuItem onSelect={() => setSharing(file)}>
                           <Users className="h-4 w-4" /> {file.encryption === "seal" ? "Share" : "Share link"}
                         </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => setListing(file)}>
+                          <Tag className="h-4 w-4" /> Create access listing
+                        </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem onSelect={() => setNameDialog({ kind: "rename-file", file })}>
                           <Pencil className="h-4 w-4" /> Rename
@@ -310,6 +317,7 @@ export function FilesView() {
       <UploadDialog open={uploadOpen} onOpenChange={setUploadOpen} folderId={folderId} />
       <FileDetailsDialog key={details?.id ?? "none"} record={details} onClose={() => setDetails(null)} />
       <ShareDialog record={sharing} onClose={() => setSharing(null)} />
+      {listing ? <CreateListingDialog file={listing} onClose={() => setListing(null)} /> : null}
       <FilePreview file={preview} onClose={() => setPreview(null)} />
       <NameDialog
         key={nameDialog ? (nameDialog.kind === "rename-folder" ? nameDialog.folder.id : nameDialog.kind === "rename-file" ? nameDialog.file.id : "new") : "closed"}

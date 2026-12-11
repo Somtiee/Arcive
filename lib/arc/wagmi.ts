@@ -18,11 +18,14 @@ import { defineChain } from "viem";
 
 import { getNetworkConfig, type ArcNetworkConfig } from "@/lib/config/networks";
 
+// Arc's native gas token is USDC itself (see docs.arc.io: "Arc denominates all transaction fees in
+// USDC, the native gas token"). The native balance uses 18 decimals; the 6-decimal ERC-20 interface
+// at ARC_USDC_ADDRESS is a view of the SAME balance and must not be mixed with it.
 function toViemChain(c: ArcNetworkConfig) {
   return defineChain({
     id: c.chainId,
     name: c.name,
-    nativeCurrency: { name: "Arc", symbol: "ARC", decimals: 18 },
+    nativeCurrency: { name: "USD Coin", symbol: "USDC", decimals: 18 },
     rpcUrls: {
       default: { http: [c.rpcUrl] },
     },
@@ -36,7 +39,7 @@ function toViemChain(c: ArcNetworkConfig) {
 export const ARC_MAINNET = defineChain({
   id: 5042,
   name: "Arc Mainnet",
-  nativeCurrency: { name: "Arc", symbol: "ARC", decimals: 18 },
+  nativeCurrency: { name: "USD Coin", symbol: "USDC", decimals: 18 },
   rpcUrls: { default: { http: ["https://rpc.mainnet.arc.io"] } },
   blockExplorers: { default: { name: "Arc Explorer", url: "https://explorer.arc.io" } },
 });
@@ -44,7 +47,7 @@ export const ARC_MAINNET = defineChain({
 export const ARC_TESTNET = defineChain({
   id: 5042002,
   name: "Arc Testnet",
-  nativeCurrency: { name: "Arc", symbol: "ARC", decimals: 18 },
+  nativeCurrency: { name: "USD Coin", symbol: "USDC", decimals: 18 },
   rpcUrls: { default: { http: ["https://rpc.testnet.arc.io"] } },
   blockExplorers: { default: { name: "Arc Explorer", url: "https://explorer.testnet.arc.io" } },
   testnet: true,

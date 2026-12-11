@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, FolderKanban, Inbox, Network, Settings, Trash2, type LucideIcon } from "lucide-react";
+import { Archive, FolderKanban, Inbox, Network, Receipt, Settings, ShoppingBag, Store, Trash2, type LucideIcon } from "lucide-react";
 import * as React from "react";
 
 import { ArciveLogomark } from "@/components/brand/Logo";
@@ -8,20 +8,42 @@ import { getStorageProfile } from "@/lib/storage/profile";
 import { cn } from "@/lib/utils";
 
 /** Dashboard sections. */
-export type DriveView = "files" | "shared" | "trash" | "network" | "legacy" | "settings";
+export type DriveView =
+  | "files"
+  | "shared"
+  | "marketplace"
+  | "purchases"
+  | "sales"
+  | "trash"
+  | "network"
+  | "legacy"
+  | "settings";
 
-export const DRIVE_VIEWS: readonly DriveView[] = ["files", "shared", "trash", "network", "legacy", "settings"];
+export const DRIVE_VIEWS: readonly DriveView[] = [
+  "files",
+  "shared",
+  "marketplace",
+  "purchases",
+  "sales",
+  "trash",
+  "network",
+  "legacy",
+  "settings",
+];
 
 export type DriveNavItem = {
   view: DriveView;
   label: string;
   icon: LucideIcon;
-  section: "primary" | "secondary";
+  section: "primary" | "market" | "secondary";
 };
 
 export const DRIVE_VIEW_LABEL: Record<DriveView, string> = {
   files: "My files",
   shared: "Shared with me",
+  marketplace: "Access Marketplace",
+  purchases: "My purchases",
+  sales: "My sales",
   trash: "Trash",
   network: "Network",
   legacy: "Legacy files",
@@ -32,6 +54,9 @@ const NAV_ITEMS: DriveNavItem[] = [
   { view: "files", label: DRIVE_VIEW_LABEL.files, icon: FolderKanban, section: "primary" },
   { view: "shared", label: DRIVE_VIEW_LABEL.shared, icon: Inbox, section: "primary" },
   { view: "trash", label: DRIVE_VIEW_LABEL.trash, icon: Trash2, section: "primary" },
+  { view: "marketplace", label: DRIVE_VIEW_LABEL.marketplace, icon: Store, section: "market" },
+  { view: "purchases", label: DRIVE_VIEW_LABEL.purchases, icon: ShoppingBag, section: "market" },
+  { view: "sales", label: DRIVE_VIEW_LABEL.sales, icon: Receipt, section: "market" },
   { view: "network", label: DRIVE_VIEW_LABEL.network, icon: Network, section: "secondary" },
   { view: "legacy", label: DRIVE_VIEW_LABEL.legacy, icon: Archive, section: "secondary" },
   { view: "settings", label: DRIVE_VIEW_LABEL.settings, icon: Settings, section: "secondary" },
@@ -54,6 +79,7 @@ export function DriveNavList({
 }: DriveNavListProps) {
   const items = NAV_ITEMS;
   const primary = items.filter((i) => i.section === "primary");
+  const market = items.filter((i) => i.section === "market");
   const secondary = items.filter((i) => i.section === "secondary");
   const render = (item: DriveNavItem) => {
     const Icon = item.icon;
@@ -89,6 +115,17 @@ export function DriveNavList({
   return (
     <nav aria-label="Dashboard sections" className={cn("flex flex-col gap-4", className)}>
       <div className="flex flex-col gap-1">{primary.map(render)}</div>
+      <div className="flex flex-col gap-1">
+        <div
+          className={cn(
+            "px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground/70",
+            variant === "drawer" && "px-3",
+          )}
+        >
+          Marketplace
+        </div>
+        {market.map(render)}
+      </div>
       <div className="flex flex-col gap-1">
         <div
           className={cn(

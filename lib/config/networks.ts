@@ -35,7 +35,27 @@ export type ArcNetworkConfig = {
   chainId: number;
   rpcUrl: string;
   explorerUrl: string;
+  /**
+   * Native gas currency on Arc. The Arc docs state: "Arc denominates all transaction fees in USDC,
+   * the native gas token." The native balance is 18-decimal USDC, and `msg.value` in Solidity is
+   * therefore denominated in 18-decimal USDC — not in a separate gas coin. The 6-decimal ERC-20
+   * view below shares the same balance; the two decimals must not be mixed.
+   */
+  nativeCurrency: { name: string; symbol: string; decimals: 18 };
+  /**
+   * Official USDC ERC-20 interface. Documented by Arc as:
+   * "Optional ERC-20 interface for interacting with the native USDC balance. Uses 6 decimals."
+   * The same address is deployed on Mainnet and Testnet. Never invent or substitute this address.
+   */
+  usdcErc20: { address: `0x${string}`; decimals: 6 };
+  /** Minimum base fee Arc accepts; lower maxFeePerGas values are silently dropped by the mempool. */
+  minBaseFeeGwei: number;
+  /** Optional faucet URL (testnet USDC via Circle). */
+  faucetUrl?: string;
 };
+
+/** Canonical USDC address on Arc, documented at docs.arc.io/arc/references. Identical on both tiers. */
+export const ARC_USDC_ADDRESS = "0x3600000000000000000000000000000000000000" as const satisfies `0x${string}`;
 
 export type SuiNetworkConfig = {
   tier: NetworkTier;
@@ -88,6 +108,9 @@ const ARC_NETWORKS: Record<NetworkTier, ArcNetworkConfig> = {
     chainId: 5042,
     rpcUrl: "https://rpc.mainnet.arc.io",
     explorerUrl: "https://explorer.arc.io",
+    nativeCurrency: { name: "USDC", symbol: "USDC", decimals: 18 },
+    usdcErc20: { address: ARC_USDC_ADDRESS, decimals: 6 },
+    minBaseFeeGwei: 20,
   },
   testnet: {
     tier: "testnet",
@@ -95,8 +118,39 @@ const ARC_NETWORKS: Record<NetworkTier, ArcNetworkConfig> = {
     chainId: 5042002,
     rpcUrl: "https://rpc.testnet.arc.io",
     explorerUrl: "https://explorer.testnet.arc.io",
+    nativeCurrency: { name: "USDC", symbol: "USDC", decimals: 18 },
+    usdcErc20: { address: ARC_USDC_ADDRESS, decimals: 6 },
+    minBaseFeeGwei: 20,
+    faucetUrl: "https://faucet.circle.com",
   },
 };
+
+/**
+ * Deployed ArciveMarketplace contract addresses.
+ * Testnet address is populated after `forge script DeployArciveMarketplace` is run (see
+ * docs/ARC-PAYMENTS.md). Mainnet is intentionally empty until an explicit, user-authorised deploy.
+ * Never mix tiers: a mainnet contract address must never be used from a testnet session.
+ */
+const MARKETPLACE_ADDRESSES: Record<NetworkTier, `0x${string}` | ""> = {
+  mainnet: "",
+  // Deployed 2026-12-11 by 0xAdF0e91930C6dd4B3CB1B67701FC0e1961D24614; 0 bps fee; same owner / fee recipient.
+  testnet: "0x6E4dB190Dc257FeF579C7a943224B3a6B8f85e39",
+};
+
+export function getMarketplaceAddress(tier: NetworkTier): `0x${string}` | null {
+  const fromEnv = (
+    tier === "mainnet"
+      ? process.env.NEXT_PUBLIC_ARCIVE_MARKETPLACE_MAINNET
+      : process.env.NEXT_PUBLIC_ARCIVE_MARKETPLACE_TESTNET
+  )?.trim();
+  const fallback = MARKETPLACE_ADDRESSES[tier];
+  const address = fromEnv || fallback;
+  if (!address) return null;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) {
+    throw new Error(`Invalid marketplace address for Arc ${tier}: ${address}`);
+  }
+  return address as `0x${string}`;
+}
 
 const SUI_NETWORKS: Record<NetworkTier, SuiNetworkConfig> = {
   mainnet: {
