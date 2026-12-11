@@ -10,11 +10,10 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 
 type MobileDriveNavProps = {
   currentView: DriveView;
-  expiredRentCount?: number;
   onViewChange: (view: DriveView) => void;
 };
 
-export function MobileDriveNav({ currentView, expiredRentCount = 0, onViewChange }: MobileDriveNavProps) {
+export function MobileDriveNav({ currentView, onViewChange }: MobileDriveNavProps) {
   const [open, setOpen] = React.useState(false);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -32,7 +31,6 @@ export function MobileDriveNav({ currentView, expiredRentCount = 0, onViewChange
         <div className="arc-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-3">
           <DriveNavList
             currentView={currentView}
-            expiredRentCount={expiredRentCount}
             onViewChange={onViewChange}
             onNavigate={() => setOpen(false)}
             variant="drawer"

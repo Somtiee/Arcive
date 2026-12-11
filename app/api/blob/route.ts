@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { getNetworkConfig } from "@/lib/config/networks";
 
-// Fetching the encrypted blob server-side avoids browser CORS limits and lets us
-// fail over between the configured Walrus aggregators when one is slow or returns 503.
+// Fetching blobs server-side avoids browser CORS limits and lets us fail over between the configured
+// Walrus aggregators when one is slow or returns 503. The proxy is not trusted for integrity: the
+// client verifies every blob against its recorded SHA-256 digest or its Walrus blob ID.
 // Larger blobs (e.g. video) require the aggregator to reconstruct from many
 // storage nodes, so we try several known-good aggregators with a generous timeout.
 function walrusAggregators(): string[] {
@@ -14,27 +15,24 @@ function walrusAggregators(): string[] {
 const FETCH_TIMEOUT_MS = 45_000;
 const MAX_PASSES = 2;
 const RETRY_DELAY_MS = 800;
-// Encrypted payloads are always larger than this (12-byte IV + 16-byte GCM tag).
-const MIN_BLOB_BYTES = 32;
+const BLOB_ID_PATTERN = /^[A-Za-z0-9_-]{20,100}$/;
 
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// Some aggregators answer with HTTP 200 but a tiny text/JSON error body
-// (e.g. "Internal server error"). Treat those as failures, not real blobs.
-function looksLikeErrorBody(contentType: string | null, byteLength: number) {
+// Some aggregators answer with HTTP 200 but a text/JSON error body (e.g. "Internal server error").
+// Blob bytes are served as application/octet-stream (ARCIVE sets no content-type attribute), so a
+// text or JSON response is treated as a failure and the next aggregator is tried.
+function looksLikeErrorBody(contentType: string | null) {
   const type = (contentType ?? "").toLowerCase();
-  if (type.includes("text/") || type.includes("application/json") || type.includes("text/html")) {
-    return true;
-  }
-  return byteLength < MIN_BLOB_BYTES;
+  return type.startsWith("text/") || type.includes("application/json");
 }
 
 export async function GET(request: NextRequest) {
   const blobId = request.nextUrl.searchParams.get("blobId");
-  if (!blobId) {
-    return NextResponse.json({ error: "Missing blobId" }, { status: 400 });
+  if (!blobId || !BLOB_ID_PATTERN.test(blobId)) {
+    return NextResponse.json({ error: "Missing or invalid blobId" }, { status: 400 });
   }
 
   let lastStatus = 502;
@@ -51,7 +49,7 @@ export async function GET(request: NextRequest) {
 
         if (upstream.ok) {
           const buffer = await upstream.arrayBuffer();
-          if (looksLikeErrorBody(upstream.headers.get("content-type"), buffer.byteLength)) {
+          if (looksLikeErrorBody(upstream.headers.get("content-type"))) {
             // False-positive 200 from a flaky aggregator — keep trying others.
             continue;
           }

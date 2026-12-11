@@ -28,9 +28,6 @@ export async function GET() {
       tier: config.walrus.tier,
       aggregatorUrl: config.walrus.aggregatorUrl,
     },
-    seal: {
-      keyServerObjectIds: config.seal.keyServerObjectIds,
-    },
     contract: {
       packageId: config.contract.packageId,
     },

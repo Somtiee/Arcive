@@ -1,88 +1,118 @@
 # Mainnet readiness
 
-Assessed 2026-12-11 against live Sui/Walrus Mainnet and Testnet and Arc Mainnet and Testnet. Every check was
-read-only: no transactions were sent, no storage was bought and no credentials were used.
+Last updated 2026-12-11 (Phase 04). Mainnet was checked read-only: no Mainnet transaction was broadcast, no
+Mainnet storage was bought and no Mainnet credential was used. Testnet was exercised with throwaway test
+wallets (`npm run test:testnet`).
 
 ## Verdict
 
 | Scope | Verdict |
 | --- | --- |
-| Morse for ARCIVE's use case (private files shared with specific wallets) | **MAINNET BLOCKED** |
-| Morse for public (unencrypted) content | Works on Mainnet |
-| ARCIVE's own stack (Sui gRPC/GraphQL, Walrus, Arc RPC) | Reachable and correctly configured |
-| ARCIVE's current encryption | **Not fit for private data** (see `SECURITY-FINDINGS.md`) |
+| Private (Seal-encrypted) storage and recipient sharing on **Testnet** | **Works.** Verified end to end on live Testnet |
+| Private (Seal-encrypted) storage on **Mainnet** | **Disabled. Not ready.** No credential; never tested end to end |
+| Public uploads through Morse on **Mainnet** | Implemented. Same code path as Testnet, **not yet run on Mainnet** |
+| ARCIVE network stack (Sui gRPC/GraphQL, Walrus, Arc RPC) | Reachable and correctly configured on both networks |
+| DecenDrive's legacy encryption | Removed. Legacy files are shown as exposed (see `SECURITY-FINDINGS.md`) |
 
-**Why Morse is blocked:** encrypted recipient sharing needs Seal, and Mainnet has no Seal key server that works
-without commercial credentials. The Morse SDK refuses to build its Seal adapter on Mainnet. Mysten's Mainnet
-Seal committee aggregator answers `HTTP 401` to requests without an API key. Both were confirmed live by
-`tools/morse-verify`.
+**Why Mainnet private storage is off.** Mainnet Seal needs commercial key-server credentials. The Morse SDK
+refuses to build its Seal adapter on Mainnet, and Mysten's Mainnet committee aggregator returns `HTTP 401`
+without an API key (checked live). ARCIVE's storage profile sets `privateStorageSupported: false` on Mainnet,
+and the adapter refuses a Seal upload whenever that flag is off or no Seal adapter exists. Setting
+`SEAL_MAINNET_API_KEY` only lets the server probe the committee
+(`GET /api/storage/capabilities` → `committeeProbe`). It does **not** enable private storage, because a
+configuration flag is not proof that encryption and decryption work.
 
-**What unblocks it:** a commercial Seal API key (Mysten's committee or an independent operator), passed as
-`apiKeyName: "x-api-key"` / `apiKey` on `MAINNET_SEAL_COMMITTEE`, plus a rerun of `tools/morse-verify` with
-`SEAL_API_KEY` set and one funded end-to-end encrypt/decrypt test. That test needs explicit approval, because
-it spends real SUI and WAL.
+**What would unblock it.**
+1. A commercial Seal credential, held in `SEAL_MAINNET_API_KEY` (server-side only).
+2. A server-side key-server proxy, so the browser's Seal client never holds the key. This is not built yet.
+3. One funded Mainnet test that encrypts, decrypts as owner, decrypts as a recipient and is refused for an
+   outsider. That spends real SUI and WAL and needs explicit approval.
+4. Only then flip `privateStorageSupported` for Mainnet.
 
-## Morse capability matrix (Mainnet)
+## Capability matrix: what was actually tested
 
-Sources: `@arcadiasystems/morse-sdk` 0.12.0 and `@arcadiasystems/morse-uploader` 0.5.0 (published source,
-README, CHANGELOG, `config.js`, `compatibility.js`), and the live checks in `tools/morse-verify`.
+Legend: **Live** = run against the live network by `tests/integration/testnet-storage.test.ts` with keypair
+signers. **Probe** = read-only check. **Unit** = mocked unit test. **Not run** = no evidence yet.
 
-| # | Capability | Mainnet | Evidence |
-| --- | --- | --- | --- |
-| 1 | Upload a file | Yes, with WAL | Walrus upload relay or own publisher. No canonical publisher, so the user pays WAL. The SDK records a wallet-signed upload via the relay on Mainnet (2026-09-11, via morse-uploader). |
-| 2 | Create the Morse on-chain entry | Yes | Package `0x4fc7af5d…dcae2` and `PublicationRegistry` `0x8d8b23c7…68ea` exist on Mainnet (verified). The SDK's entry lifecycle passed on Mainnet on 0.6.0; it has not been rerun on 0.12.x. |
-| 3 | Retrieve the stored file | Yes | Aggregator reads; the official Mainnet aggregator is reachable (verified). |
-| 4 | Recipient-based encrypted sharing | **No** | `RecipientFile` with a Seal prefix (`createEncryptedRecipientFile` / `uploadEncryptedRecipientFileFromBytes`) needs a Seal adapter, which needs credentials. |
-| 5 | Seal authorization and decryption | **No** | `DefaultSealAdapter.fromMorseConfig` throws `ConfigurationError` on Mainnet; the committee aggregator returns 401 (verified). |
-| 6 | Usable entry ID / blob ID | Yes | Results return the entry / `RecipientFile` ID, the Walrus blob ID and the blob object ID. |
+| Capability | Testnet | Mainnet |
+| --- | --- | --- |
+| Arc wallet connect, network check, Sui identity link | Phase 03 UI (manual) | Phase 03 UI (manual) |
+| Storage cost quote, relay tip, WAL/SUI balances, expiry estimate | **Live** | Not run (same read-only code) |
+| Upload relay reachable (`/v1/tip-config`) | **Probe** (in-browser) | Probe in app at runtime |
+| Seal key servers verified | **Probe**: 2 open key servers verified in browser | **Unavailable**: 401 without a key |
+| Public upload through Morse (register → relay → certify + create) | **Live** | **Not run** (would spend WAL) |
+| Seal-encrypted upload through Morse | **Live** | **Disabled** |
+| Opaque on-chain name / generic content type; ciphertext ≠ plaintext | **Live** | Not run |
+| Read-back verification after upload (blob ID + digest) | **Live** | Not run |
+| Owner decrypt | **Live** | Disabled |
+| Retrieval refuses tampered or mismatched content | **Live** + Unit | Unit only |
+| Outsider denied by Seal | **Live** | Disabled |
+| Add recipient → recipient decrypts | **Live** | Disabled |
+| Remove recipient → new sessions denied | **Live** (same-session cached key still decrypts: documented) | Disabled |
+| Recover owned files from chain events | **Live** | Not run |
+| Discover files shared with me | **Live** | Not run |
+| Extend storage (`extend_blob`) | **Live** | Not run |
+| Delete Morse entry + Walrus blob | **Live** | Not run |
+| Public file refuses recipients | **Live** | Unit |
+| Mixed-network refusal (Arc/Sui tier mismatch) | Unit | Unit |
+| Mainnet confirmation before any paid action | UI only (not driven by a test) | UI only |
+| Legacy DecenDrive file listing | n/a (no Testnet deployment) | Route built; not run against a live Mainnet wallet in Phase 04 |
+| Real browser-wallet signing (Slush etc.) for uploads | **Not run** (tests sign with keypairs) | Not run |
 
-Testnet: all six work without credentials. Two open Seal key servers are pinned and exist on-chain (verified).
-This is the only network where Morse's full test suite passes (`TESTED_SUBSTRATE.suiNetwork = "testnet"`).
+Testnet evidence from the last runs (Testnet only):
+- private file `0xfe27f959…94d9`, tx `2uTkK4VC…FzQF`
+- public file `0x5576140d…4ddf`, tx `RkVnFHqd…yN`
+- private file `0xe3b985f6…3bda`, blob `NhI0KhSu…UCs`
 
-### Seal on Mainnet: commercial requirement
+## Dependencies
+
+All Mysten and Morse packages are pinned exactly, and together they satisfy the Morse SDK's peer ranges:
+
+| Package | Version |
+| --- | --- |
+| `@mysten/sui` | 2.39.1 |
+| `@mysten/walrus` | 1.2.39 |
+| `@mysten/seal` | 1.5.4 |
+| `@mysten/dapp-kit` | 1.1.17 |
+| `@arcadiasystems/morse-sdk` | 0.12.0 |
+
+The earlier blocker (dapp-kit 1.0.6 pinning sui 2.17) is gone. `@arcadiasystems/morse-uploader` is not used,
+because its peer ranges conflict. ARCIVE calls the SDK's `uploadRecipientFileFromBytes` /
+`uploadEncryptedRecipientFileFromBytes` directly. `tools/morse-verify` remains a separate, read-only project.
+
+## Seal on Mainnet: commercial requirement
 
 - Every Mainnet Seal operator is commercial. Mysten's committee (`0x686098f1…7595`, aggregator
-  `https://seal-aggregator-mainnet.mystenlabs.com`) is one logical server fronting a 5-of-8 committee and
-  requires an issued API key.
-- This must fail before upload, not at decrypt time. Seal reads key-server public keys from chain, so
-  **encryption succeeds without credentials and only decryption fails.** A misconfigured app would pay to store
-  ciphertext that nobody can ever read. Morse 0.5.0 shipped exactly this bug. ARCIVE removed its own half-built
-  Seal branch for the same reason.
-- The key is a secret. It belongs server-side or with a key-server proxy, not in a `NEXT_PUBLIC_*` variable.
+  `https://seal-aggregator-mainnet.mystenlabs.com`) fronts a 5-of-8 committee and requires an issued API key.
+- Encryption needs only the key servers' public keys, which are on-chain, so **encryption can succeed without
+  credentials while decryption fails**. A careless app would pay to store ciphertext nobody can read. ARCIVE
+  therefore refuses Mainnet private uploads up front instead of trying them.
+- The key is a secret. It stays in a server-side environment variable, never in a `NEXT_PUBLIC_*` variable or
+  the browser bundle. The build output was scanned to confirm this.
 
-### Integration constraints if ARCIVE adopts Morse
+## Network checks
 
-- **Peer pins.** morse-sdk 0.12.0 requires `@mysten/sui` `>=2.39.1 <2.40`, `@mysten/walrus` `1.2.39`
-  and `@mysten/seal` `1.5.4`. ARCIVE runs sui 2.17.0 / walrus 1.1.7 (constrained by `@mysten/dapp-kit` 1.0.6,
-  which is deprecated). Adopting Morse means moving to `@mysten/dapp-kit-react` and the sui 2.39 line together.
-  `tools/morse-verify` is a separate npm project so this conflict does not touch the app.
-- **Data model.** Morse `RecipientFile` objects are a different contract from ARCIVE's DecenDrive `File` /
-  `ShareInvitation`. Existing files stay on the DecenDrive contract unless they are migrated.
-
-## ARCIVE network checks
-
-`npm run verify:network` (read-only) checks exactly what the app is configured with:
+`npm run verify:network` (read-only) checks the configured endpoints:
 
 | Check | Mainnet | Testnet |
 | --- | --- | --- |
 | Sui gRPC chain ID | PASS `35834a8a` | PASS `4c78adac` |
 | Sui GraphQL chain ID and checkpoint | PASS | PASS |
-| Walrus system object (via gRPC) | PASS: 1000 shards, epoch 45, 116,356 FROST/MiB/epoch | PASS: epoch 608, 5,299 FROST/MiB/epoch |
+| Walrus system object (via gRPC) | PASS | PASS |
 | Official Walrus aggregator | PASS | PASS |
 | Walrus upload relay tip config | PASS | PASS |
 | Arc RPC chain ID | PASS `5042` | PASS `5042002` |
-| ARCIVE contract package | PASS when `NEXT_PUBLIC_DECENDRIVE_PACKAGE_ID` is set | No deployment |
 
-Prices are read live and are only quoted here as a snapshot. The app never hardcodes them.
+Prices and balances are always read live. Expiry dates are estimates: ARCIVE counts the remaining epochs from
+now, or from the current epoch's start when the chain reports it (`lib/storage/epochs.ts`). It does not use
+`first_epoch_start`, which does not give real time on Walrus Testnet.
 
-`walrus.globalstake.io` answered `502` on repeated checks and was dropped from the default fallback aggregators.
+## Remaining blockers for Mainnet
 
-## Remaining Mainnet blockers for ARCIVE
-
-1. The encryption flaw in `SECURITY-FINDINGS.md`, which exposes every existing file.
-2. Commercial Seal credentials for any Seal-based sharing.
-3. The dapp-kit 1.x → dapp-kit-react migration, needed for sui ≥ 2.39 and therefore for Morse or a current Seal.
-4. Public Sui endpoints are rate-limited. Production needs a dedicated gRPC/GraphQL provider, set through env.
-5. No Testnet deployment of the DecenDrive contract, so the whole app cannot be exercised end to end on Testnet.
-6. Wallet-signed flows (upload, share, renew, delete) compile and use the new gRPC executor, but they have not
-   been run with a real wallet. That needs a funded wallet and explicit approval to spend.
+1. **Private storage:** commercial Seal credential, server-side key-server proxy, and a funded end-to-end test.
+2. **Public storage:** one approved, funded Mainnet upload, retrieve, extend and delete run with a real wallet.
+3. **Real wallet session:** browser-wallet signing for the two-step Morse upload has not been exercised by
+   automation. It needs a manual pass on Testnet with a real wallet extension.
+4. **RPC capacity:** public Sui endpoints are rate-limited. Production needs a dedicated gRPC/GraphQL provider.
+5. **Revocation semantics:** a removed recipient keeps keys already cached in an open session. Users are told
+   this; it is inherent to Seal and cannot be fixed in ARCIVE.

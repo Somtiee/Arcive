@@ -1,71 +1,111 @@
-# ARCIVE architecture (foundation)
+# ARCIVE architecture
 
-ARCIVE runs on two independent chains: **Arc** (EVM; for payments, not built yet) and **Sui**, which hosts
-Walrus storage, Seal key policies and the ARCIVE (DecenDrive) file contract. Each concern has one module. UI
-code calls these modules and never builds its own clients or endpoints.
+ARCIVE runs on two independent chains: **Arc** (EVM; the account and profile, payments later) and **Sui**,
+which hosts Walrus storage, the Morse file records and the Seal key policy. Every upload goes through the
+**Morse SDK**; private files are encrypted with **Seal** before they leave the browser. Each concern has one
+module, and UI code calls these modules rather than building its own clients or endpoints.
 
 ```
-lib/config/networks.ts      Network profile: Arc, Sui, Walrus, Seal, contract IDs. The only place endpoints live.
-lib/config/server-env.ts    Server-only secrets (TREASURY_ADDRESS), validated lazily.
+lib/config/networks.ts        Network profile: Arc, Sui, Walrus endpoints and legacy contract IDs. Endpoints live only here.
 
-lib/arc/client.ts           Arc EVM: read-only JSON-RPC (chain ID, block), explorer links. Payments go here later.
+lib/storage/profile.ts        StorageProfile: one tier (testnet | mainnet) for Arc, Sui, Walrus, Morse and Seal together.
+                              morseConfig({ network, rpcUrl }) from the Morse SDK; never carries credentials.
+lib/storage/morse-adapter.ts  The storage service boundary (MorseStorageAdapter): upload (public or Seal), read-back
+                              verification, verified retrieval and decryption, recipients, delete.
+lib/storage/wallet-adapter.ts Morse WalletAdapter for browser wallets: build over gRPC, wallet signs bytes, execute over gRPC.
+lib/storage/seal-session.ts   Seal session keys, in memory only (30-minute TTL, cleared on wallet change).
+lib/storage/envelope.ts       Private-file envelope: real name, type, size and SHA-256 inside the ciphertext.
+lib/storage/capabilities.ts   Live checks: upload relay, Seal key servers (with proof-of-possession). Mainnet private = off.
+lib/storage/costs.ts          Live WAL storage price, relay tip, epochs, expiry, WAL/SUI balance checks. No swaps.
+lib/storage/epochs.ts         Epoch → approximate date, anchored to now / current epoch start (never first_epoch_start).
+lib/storage/blob-lifecycle.ts Walrus extend and delete transactions for blobs uploaded through Morse.
+lib/storage/file-index.ts     Local file index per network + Sui owner: names, folders, trash. No keys, no external DB.
+lib/storage/shared-index.ts   Local list of files shared with this address (membership re-checked on chain).
+lib/storage/recovery.ts       Rebuild the index from chain (RecipientFileCreated events + live RecipientFile reads).
+lib/storage/readiness.ts      Mixed-network guard: Arc chain, linked Sui identity and Sui wallet must match the profile.
+lib/storage/errors.ts         StorageError codes, mapping from Morse/Seal/Walrus/wallet errors, retry, secret redaction.
+lib/storage/use-storage-engine.ts
+                              Wires dapp-kit + wagmi into the adapter; announces every wallet prompt to the UI.
 
-lib/sui/client.ts           Sui clients: gRPC (objects, balances, execution) and GraphQL (events, history).
-lib/sui/queries.ts          Read helpers on top of those clients, with retry and paging. All server reads use these.
-lib/sui/use-transaction-executor.ts
-                            The one way the UI submits transactions: build over gRPC, wallet signs, execute over gRPC.
-lib/sui/wallet.ts           SUI and WAL balances; InsufficientWalError. No token swaps.
-lib/sui/contract.ts         DecenDrive Move calls and the package IDs to query.
-lib/sui/explorer.ts         Sui explorer links for the configured network.
+lib/sui/client.ts             Sui clients: gRPC (objects, balances, execution) and GraphQL (events).
+lib/sui/queries.ts            Read helpers with retry and paging.
+lib/sui/use-transaction-executor.ts  Plain Sui transactions (Walrus extend/delete): gRPC build, wallet signs, gRPC execute.
+lib/sui/wallet.ts             SUI and WAL balances; InsufficientWalError. No token swaps.
+lib/sui/walrus-network.ts, walrus-storage.ts  Walrus client factory, WAL coin type, epoch helpers.
+lib/sui/link-identity.ts      Sui identity linking (Phase 03).
 
-lib/sui/walrus-network.ts   Walrus client factory, package config, on-chain WAL coin type.
-lib/sui/walrus.ts           Walrus writes: encode → register (+ app fee + File row) → upload via relay → certify; delete.
-lib/sui/walrus-storage.ts   Epochs, renewal and live WAL cost estimates.
-lib/sui/walrus-read.ts      Walrus reads through /api/blob (official aggregator first, then fallbacks).
-
-lib/sui/encryption.ts       Client-side encryption (current DecenDrive scheme). The future home of Seal.
-lib/sui/share-crypto.ts     Share key wrapping (current scheme; see SECURITY-FINDINGS.md).
-
-lib/drive/*                 App-level metadata: folders, trash, display names, search, the drive-layout manifest
-                            (encrypted on Walrus, anchored in a DriveProfile object), local caches.
-app/api/*                   Server read endpoints (owned / shared-out / received files, share access, blobs, health).
+components/storage/*          Upload dialog, files view, details/renewal, share, shared-with-me, trash, legacy, network.
+app/api/blob                  Aggregator proxy with failover (not trusted for integrity; clients verify).
+app/api/storage/capabilities  Server-only Mainnet Seal credential status. Never returns the credential.
+app/api/legacy/files          Read-only listing of DecenDrive files, without key material.
 ```
 
-## Network selection
+## Network profiles
 
-`NEXT_PUBLIC_ARCIVE_NETWORK=mainnet|testnet` selects Arc, Sui, Walrus and Seal together. Arc and Sui can be
-overridden separately (`NEXT_PUBLIC_ARC_NETWORK`, `NEXT_PUBLIC_SUI_NETWORK`). If the two tiers differ, the
-config throws unless `NEXT_PUBLIC_ALLOW_MIXED_NETWORKS=true`, and the label then says "mixed". Arc Mainnet
-can never be silently paired with Walrus Testnet.
+`NEXT_PUBLIC_ARCIVE_NETWORK` selects one profile per deployment:
 
-What lives where:
+| | Hackathon Testnet | Mainnet |
+| --- | --- | --- |
+| Arc | Arc Testnet (5042002) | Arc Mainnet (5042) |
+| Sui / Walrus / Morse | Testnet | Mainnet |
+| Public upload | Yes | Yes, with explicit in-app confirmation |
+| Private (Seal) upload | Yes, after the live key-server check passes | Off in code |
+| Recipient sharing | Yes (Seal enforces it) | No: public files have no access control |
 
-- **In config:** endpoint URLs, the Sui wallet chain, Arc chain IDs, and DecenDrive package IDs. All URLs can
-  be overridden by env.
-- **Read from chain:** Walrus system and staking object IDs (SDK constants that match the Walrus network
-  reference), storage and write prices, shard count, epochs and the WAL coin type.
-- **Never stored:** prices, or Walrus package IDs.
+Arc and Sui tiers can be overridden separately, but a mismatch throws unless
+`NEXT_PUBLIC_ALLOW_MIXED_NETWORKS=true`. At runtime, `checkReadiness` blocks every write unless the Arc wallet
+is on the profile's Arc chain, the linked Sui identity was verified on the profile's tier, and the connected Sui
+account is that identity on the profile's chain. File indexes are keyed by network and owner and reject records
+from the other network.
+
+## Upload flow
+
+1. **Preparing**: validate (size ≤ 100 MiB, name, epochs within the live Walrus limit, mode available, Mainnet
+   confirmation), price the upload live, check WAL and SUI balances.
+2. **Encrypting** (private only): the file is wrapped in the ARCIVE envelope (name, type, size, SHA-256 +
+   bytes) and encrypted by Seal under the Morse `recipient_file` policy (`seal_approve_with_prefix`).
+3. **Uploading to Walrus**: wallet approval 1 registers the blob; bytes go through the Walrus upload relay.
+4. **Registering through Morse**: wallet approval 2 certifies the blob and creates the `RecipientFile`
+   (`uploadRecipientFileFromBytes` / `uploadEncryptedRecipientFileFromBytes`).
+5. **Waiting for network confirmation**: the transaction is executed and awaited over gRPC.
+6. **Verifying stored content**: the blob is read back from an aggregator and its SHA-256 compared with the
+   bytes uploaded. A mismatch fails the upload; a timeout is reported as "verification pending", not success.
+7. **Upload complete**: Morse entry ID, blob ID, blob object, digests, transaction and expiry are shown and stored
+   in the local index.
+
+The on-chain `RecipientFile` is public, so it only carries an opaque label (`arcive-<20 hex>`), and for private
+files the content type `application/octet-stream`. Real names stay in the local index and inside the ciphertext.
+There is no direct-Walrus upload path: everything reported as Morse went through Morse.
+
+## Retrieval flow
+
+Read the `RecipientFile` → refuse if the chain's blob differs from the index → refuse if Walrus storage has
+expired → download through `/api/blob` → verify against the recorded SHA-256, or, when none is known (recovered
+or shared files), recompute the Walrus blob ID from the bytes → for private files, check the ciphertext's Seal
+package and identity prefix, obtain keys with the wallet's Seal session, decrypt, open the envelope and verify its
+size and SHA-256. Any failure is reported; unverified bytes are never returned.
+
+## Sharing
+
+Private files: recipients are the `RecipientFile` member list (`addRecipient` / `removeRecipient`). Seal key
+servers dry-run `seal_approve_with_prefix` and release keys only to members. Removing a recipient stops new key
+releases; it cannot take back a copy they downloaded or a key an open session already holds. Recipients find
+files via a share link (`/dashboard?view=shared&file=<id>`), by pasting the ID, or through a bounded scan of
+recent `RecipientAdded` events, always re-checked on chain. Public files have no access control and the UI says so.
 
 ## Why gRPC and GraphQL (no JSON-RPC, no Tatum)
 
-Public Sui fullnodes stopped serving JSON-RPC. DecenDrive worked around that by routing everything through
-Tatum's gateway with an API key, behind a `/api/sui-rpc` proxy. ARCIVE replaces it as follows:
-
-- **Object, balance, dynamic-field and execution calls** use `SuiGrpcClient` against the official fullnode.
-- **Event and transaction history** uses `SuiGraphQLClient`. gRPC fullnodes do not index these.
-- **dapp-kit 1.x** still requires a JSON-RPC client. It only receives the network name. Transactions are built
-  and executed by `useSuiTransactionExecutor`, and the wallet only signs prepared bytes.
-
-No API key or proxy is needed. For production, point the gRPC and GraphQL URLs at a dedicated provider.
+Public Sui fullnodes stopped serving JSON-RPC. Object, balance and execution calls use `SuiGrpcClient`; event
+history uses `SuiGraphQLClient`. dapp-kit 1.x is used only to sign: transactions are built and executed over gRPC.
 
 ## Storage payments
 
-Users pay Walrus storage in **WAL** and fees and gas in **SUI**, from their own wallet. Before any upload or
-renewal is signed, the app estimates the WAL cost from the live Walrus system state. If the wallet is short it
-stops with `InsufficientWalError`. There is no DEX, no swap and no auto-conversion; Cetus was removed.
+Users pay Walrus storage in **WAL** and gas and the relay tip in **SUI**, from their own wallet. Prices come from
+the Walrus system object and the relay's tip config at the moment of upload or renewal. If the wallet is short,
+the app says how much is needed and stops. There is no DEX, no swap and no auto-conversion (Tatum and Cetus are
+not used). ARCIVE adds no fee of its own.
 
 ## Not built yet
 
 - The payment marketplace on Arc.
-- Seal-based encryption and access policies.
-- Morse integration. Its compatibility is assessed in `MAINNET-READINESS.md`.
+- Private storage on Mainnet (see `MAINNET-READINESS.md`).

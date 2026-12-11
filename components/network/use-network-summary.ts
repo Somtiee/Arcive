@@ -8,7 +8,6 @@ export type NetworkSummary = {
   arc: { tier: string; name: string; chainId: number; rpcUrl: string; explorerUrl: string };
   sui: { tier: string; grpcUrl: string; graphqlUrl: string; explorerUrl: string };
   walrus: { tier: string; aggregatorUrl: string };
-  seal: { keyServerObjectIds: readonly string[] };
   contract: { packageId: string };
 };
 

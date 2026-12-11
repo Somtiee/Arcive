@@ -241,7 +241,7 @@ export function ProfileMenu() {
         </DropdownMenuContent>
       </DropdownMenu>
       <ArcConnectDialog open={connectOpen} onOpenChange={setConnectOpen} />
-      <EditProfileDialog open={editOpen} onOpenChange={setEditOpen} />
+      <EditProfileDialog key={editOpen ? "open" : "closed"} open={editOpen} onOpenChange={setEditOpen} />
     </>
   );
 }

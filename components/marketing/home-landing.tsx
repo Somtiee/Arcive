@@ -28,16 +28,17 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /*
-  Copy rules for this page: Walrus Mainnet blobs are public, so nothing here calls stored files
-  private. Encrypted sharing is described as in progress until Seal is configured and verified.
+  Copy rules for this page: Mainnet storage is public (Seal on Mainnet is not enabled), so nothing here
+  calls Mainnet files private. Private storage is described as a Testnet capability, which is what has
+  been verified end to end.
   Figures on the page are product facts (retention window, networks), never usage numbers.
 */
 
 const FACTS = [
   { value: "3", label: "Networks", detail: "Sui, Walrus and Arc, each shown separately" },
-  { value: "30", unit: "days", label: "Trash recovery", detail: "Restore anything before it purges" },
+  { value: "2", label: "Network profiles", detail: "Hackathon Testnet and Mainnet, never mixed" },
   { value: "0", label: "Passwords", detail: "Your wallet is the account" },
-  { value: "1", unit: "sig", label: "To share", detail: "Invite any Sui address" },
+  { value: "1", unit: "tx", label: "To share", detail: "Add any Sui address as a recipient" },
 ];
 
 const STACK = [
@@ -45,9 +46,9 @@ const STACK = [
   "Sui GraphQL",
   "Walrus aggregator",
   "Walrus upload relay",
-  "Move file contract",
+  "Morse",
   "Arc EVM",
-  "Seal (in progress)",
+  "Seal (Testnet)",
   "Wallet Standard",
 ];
 
@@ -59,33 +60,33 @@ const STEPS: { title: string; body: string; icon: LucideIcon }[] = [
   },
   {
     title: "Upload to Walrus",
-    body: "Files are encoded, stored on Walrus and registered with the ARCIVE contract on Sui.",
+    body: "Files go through Morse to Walrus and are registered on Sui. On Testnet they can be Seal-encrypted first.",
     icon: Server,
   },
   {
     title: "Share by address",
-    body: "Send an invitation straight to another wallet. Accept, decline or revoke at any time.",
+    body: "Add a Sui address to a private file. Seal key servers release the key only to listed recipients.",
     icon: Share2,
   },
   {
     title: "Verify on-chain",
-    body: "Every upload, share and renewal has a transaction digest you can open in the explorer.",
+    body: "Every upload has a Morse entry, Walrus blob ID, content digest and transaction digest you can check.",
     icon: ShieldCheck,
   },
 ];
 
 const FAQ: { q: string; a: string }[] = [
   {
-    q: "Are my files private on Walrus Mainnet today?",
-    a: "No. Walrus Mainnet blobs can be fetched by anyone who has the blob ID, and the current ARCIVE encryption does not change that. Treat uploads as public. Private encrypted sharing arrives once Seal is configured and verified end to end, and the app will say so clearly when it does.",
+    q: "Are my files private?",
+    a: "On the Hackathon Testnet profile you can choose private: the file is encrypted with Seal in your browser before upload and only recipients you list can decrypt it. On Mainnet, private storage is off until Seal key-server credentials and an end-to-end Mainnet test are in place, so Mainnet uploads are public and the app labels them that way. Files from the old DecenDrive scheme are exposed and should be re-uploaded.",
   },
   {
     q: "What does it cost to use ARCIVE?",
-    a: "You pay Walrus storage in WAL and network fees in SUI from your own wallet. ARCIVE adds a small service fee on uploads and shares, sent to a published treasury address. There are no swaps or custodial balances inside the app.",
+    a: "You pay Walrus storage in WAL and network fees in SUI from your own wallet. ARCIVE shows the live storage price before you upload and does not add its own fee. There are no swaps or custodial balances inside the app.",
   },
   {
     q: "Which networks does ARCIVE run on?",
-    a: "Sui holds file records and share invitations, Walrus holds the bytes, and Arc is the EVM rail for payments. The active tier is set by configuration, and the app never presents a Mainnet action and a Testnet action as if they happened on the same network.",
+    a: "Sui holds the Morse file records, Walrus holds the bytes, Seal handles encryption keys on Testnet, and Arc is your account. Each deployment runs one profile, Hackathon Testnet or Mainnet, and the app refuses wallets on the other network.",
   },
   {
     q: "What happens if I lose my wallet?",
@@ -93,7 +94,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Can I share with someone who has no wallet?",
-    a: "Not yet. Shares are on-chain invitations addressed to a Sui wallet. Public links are not part of the model.",
+    a: "Not for private files: recipients are Sui addresses. A public file can be read by anyone who has its blob ID.",
   },
 ];
 
@@ -284,8 +285,8 @@ function Bento() {
             <Share2 className="h-6 w-6" />
             <h3 className="mt-6 text-2xl font-semibold tracking-tight sm:text-3xl">Share by wallet address</h3>
             <p className="mt-3 max-w-md text-sm leading-relaxed text-primary-foreground/80 sm:text-base">
-              Paste a Sui address and sign once. The recipient gets an invitation in their own drive and can accept or
-              decline. You can revoke whenever you like.
+              Add a Sui address to a private file and approve one transaction. Seal releases the key only to listed
+              recipients, and you can remove them again (it cannot recall copies they already downloaded).
             </p>
             <div className="mt-8 max-w-md rounded-2xl bg-white/10 p-4 backdrop-blur-sm ring-1 ring-white/15">
               <div className="flex items-center justify-between gap-3 text-sm">
@@ -294,7 +295,7 @@ function Bento() {
                   <div className="truncate font-mono text-xs text-primary-foreground/70">to 0x8f2c…a91e</div>
                 </div>
                 <span className="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-semibold text-primary">
-                  Invite sent
+                  Recipient added
                 </span>
               </div>
             </div>
@@ -303,7 +304,7 @@ function Bento() {
 
         <Reveal delay={60} className="md:col-span-2">
           <BentoCard icon={Clock3} title="Storage rent you control">
-            Walrus storage runs in epochs. See what expires next and renew in a single transaction.
+            Walrus storage runs in epochs. See live prices and the expiry date, and extend a file before it lapses.
             <div className="mt-6 space-y-2">
               {[78, 52, 20].map((width, index) => (
                 <div key={width} className="flex items-center gap-3 text-[11px] text-muted-foreground">
@@ -322,9 +323,9 @@ function Bento() {
 
         <Reveal delay={60} className="md:col-span-2">
           <BentoCard icon={ShieldCheck} title="Proof for every action">
-            Uploads, shares, revocations and renewals each map to a Sui transaction digest.
+            Uploads, shares and renewals each map to a Sui transaction digest, and downloads are checked against their digest.
             <div className="mt-6 space-y-1.5 font-mono text-[11px]">
-              {["register_file", "send_share_invitation", "extend_blob"].map((fn) => (
+              {["register_blob", "new_recipient_file", "extend_blob"].map((fn) => (
                 <div
                   key={fn}
                   className="flex items-center justify-between rounded-md border border-border bg-background px-2.5 py-1.5"
@@ -355,7 +356,7 @@ function Bento() {
 
         <Reveal delay={180} className="md:col-span-2">
           <BentoCard icon={RotateCcw} title="Trash with recovery">
-            Deleted items wait in Trash for 30 days. Restore them, or remove deletable blobs from Walrus for good.
+            Trash hides files without deleting them. Restore them, or delete the Morse entry and Walrus blob for good.
           </BentoCard>
         </Reveal>
 
@@ -443,8 +444,8 @@ function Privacy() {
             We tell you what is public.
           </h2>
           <p className="mt-6 max-w-md text-muted-foreground">
-            Private storage needs a supported encryption and access-control setup. Until that is live and verified,
-            ARCIVE labels storage as public, in the app and here.
+            Private storage needs working encryption and access control, verified end to end. ARCIVE only offers it
+            where that is true, and labels everything else as public, in the app and here.
           </p>
         </Reveal>
 
@@ -454,15 +455,15 @@ function Privacy() {
               status="Live today"
               tone="live"
               title="Public storage on Walrus Mainnet"
-              body="Files are stored on Walrus and anyone with a blob ID can fetch them. Sharing, revocation and renewals are recorded on Sui. Treat uploads as public."
+              body="Files go through Morse to Walrus Mainnet. Anyone with a blob ID can fetch them, and the app says so before every upload."
             />
           </Reveal>
           <Reveal delay={80}>
             <StatusCard
-              status="In progress"
+              status="Testnet"
               tone="next"
-              title="Encrypted sharing with Seal"
-              body="Recipient-only access through Seal key servers. On Mainnet this needs commercial key-server credentials, on Testnet it follows the Morse and Seal integration. It switches on only after decryption works end to end."
+              title="Private files with Seal"
+              body="On Testnet, files are Seal-encrypted before upload and only listed recipients can decrypt them; this was tested end to end, including refusing other wallets. On Mainnet it stays off until commercial key-server credentials and a Mainnet end-to-end test are in place."
             />
           </Reveal>
         </div>
@@ -649,7 +650,7 @@ function Footer() {
       <div className="border-t border-border">
         <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 px-5 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <span>© {new Date().getFullYear()} ARCIVE</span>
-          <span>Storage on Walrus Mainnet is public. Encrypted sharing is in progress.</span>
+          <span>Mainnet storage is public. Private Seal storage is available on Testnet only.</span>
         </div>
       </div>
     </footer>

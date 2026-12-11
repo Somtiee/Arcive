@@ -3,6 +3,29 @@
 Audited 2026-12-11 on branch `arcive/foundation`. This covers the state of the code as found, what was
 changed to secure the foundation, and what still blocks production.
 
+## Phase 04 update (2026-12-11)
+
+The sections after this one record the foundation audit as it was. Phase 04 replaced the storage engine, and
+these parts of the earlier audit no longer apply:
+
+| Area | Foundation audit | After Phase 04 |
+| --- | --- | --- |
+| Dependencies | sui 2.17.0, walrus 1.1.7, dapp-kit 1.0.6 | sui 2.39.1, walrus 1.2.39, seal 1.5.4, dapp-kit 1.1.17, morse-sdk 0.12.0, vitest 5.1.2 (dev), all exact |
+| Storage | DecenDrive contract + direct Walrus upload | Morse `RecipientFile` via `lib/storage/morse-adapter.ts`. Every reported Morse upload goes through the Morse SDK. There is no direct-Walrus fallback |
+| Encryption | Wallet-derived AES key, published on-chain | Removed. Seal (Testnet only), verified live. See `SECURITY-FINDINGS.md` |
+| File metadata | Encrypted manifest on Walrus anchored in `DriveProfile` | Local, per network and owner, browser index (names, folders, tags). Only opaque names go on-chain. No external database |
+| Fees | Treasury app fee added to uploads and shares (`/api/treasury`, `lib/sui/fees.ts`) | Removed. Users pay only Walrus storage, the relay tip and gas |
+| Routes | `/api/files/*` (7 routes), `/api/treasury` | Deleted. Added `/api/storage/capabilities` (server-only Seal credential probe) and `/api/legacy/files` (read-only, Mainnet) |
+| UI | `DriveExplorer`, share invitations, rent panel, overview/marketplace/activity/verification views | `components/storage/*`: files, shared with me, trash, network, legacy, settings |
+| Tatum / Cetus | Removed in the foundation pass | Still absent. No automatic swaps. Insufficient WAL/SUI stops the action with a message |
+| Lint | 13 errors, 3 warnings | **0 errors, 0 warnings** (the flagged UI was deleted or rewritten; the Phase 03 `edit-profile-dialog` effect fixed) |
+| Tests | none | `npm test`: 9 files, 79 unit tests. `npm run test:testnet`: 13 live Testnet tests (needs funded throwaway wallets) |
+
+Deleted modules: `lib/drive/*`, `lib/sui/{encryption,share-crypto,share-invitations,fetch-share-invitations,
+collect-share-sent,contract,walrus,walrus-read,find-decendrive-file,drive-profile,read-file-metadata,fees}`,
+`lib/config/server-env.ts`, and the `components/drive` panels listed above. The Move contract under
+`contracts/` is kept only because legacy Mainnet objects use its types. The app no longer calls it.
+
 ## Stack
 
 | Area | As found | Now |

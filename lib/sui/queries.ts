@@ -37,6 +37,7 @@ export type SuiEventRow = {
   type: string;
   id: { txDigest?: string };
   sender?: string;
+  timestampMs?: number;
   parsedJson?: Record<string, unknown>;
 };
 
@@ -220,6 +221,7 @@ const EVENTS_QUERY = `
     events(first: $first, last: $last, after: $after, before: $before, filter: $filter) {
       pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
       nodes {
+        timestamp
         sender { address }
         transaction { digest }
         contents { type { repr } json }
@@ -229,6 +231,7 @@ const EVENTS_QUERY = `
 `;
 
 type EventNode = {
+  timestamp?: string | null;
   sender?: { address?: string } | null;
   transaction?: { digest?: string } | null;
   contents?: { type?: { repr?: string } | null; json?: Record<string, unknown> | null } | null;
@@ -255,6 +258,7 @@ export async function queryEvents(
       type: node.contents?.type?.repr ?? "",
       id: { txDigest: node.transaction?.digest },
       sender: node.sender?.address,
+      timestampMs: node.timestamp ? Date.parse(node.timestamp) : undefined,
       parsedJson: node.contents?.json ?? undefined,
     })),
     hasNextPage: Boolean(descending ? pageInfo.hasPreviousPage : pageInfo.hasNextPage),

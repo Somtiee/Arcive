@@ -1,7 +1,7 @@
 "use client";
 
 import { Camera, RotateCcw, User } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -34,13 +34,6 @@ export function EditProfileDialog({
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [name, setName] = useState(profile?.displayName ?? "");
   const [avatarPreview, setAvatarPreview] = useState(profile?.avatar ?? "");
-
-  useEffect(() => {
-    if (open && profile) {
-      setName(profile.displayName);
-      setAvatarPreview(profile.avatar);
-    }
-  }, [open, profile]);
 
   if (!profile) return null;
 

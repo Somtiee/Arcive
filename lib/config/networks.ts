@@ -60,13 +60,6 @@ export type WalrusNetworkConfig = {
   uploadRelayMaxTipMist: number;
 };
 
-export type SealNetworkConfig = {
-  /** Key-server object IDs. Mainnet servers are commercial and require credentials. */
-  keyServerObjectIds: readonly string[];
-  /** Aggregator URL for committee-mode key servers (required by Seal for committee mode). */
-  aggregatorUrl?: string;
-};
-
 export type ArciveContractConfig = {
   /** Latest published ARCIVE (DecenDrive) package used for new calls. Empty if not deployed on this tier. */
   packageId: string;
@@ -81,7 +74,6 @@ export type ArciveNetworkConfig = {
   arc: ArcNetworkConfig;
   sui: SuiNetworkConfig;
   walrus: WalrusNetworkConfig;
-  seal: SealNetworkConfig;
   contract: ArciveContractConfig;
   /** True when Arc and Sui run on different tiers. Only allowed with NEXT_PUBLIC_ALLOW_MIXED_NETWORKS. */
   isMixed: boolean;
@@ -222,11 +214,6 @@ export function resolveNetworkConfig(): ArciveNetworkConfig {
     ),
   };
 
-  const seal: SealNetworkConfig = {
-    keyServerObjectIds: parseList(process.env.NEXT_PUBLIC_SEAL_KEY_SERVER_IDS),
-    aggregatorUrl: process.env.NEXT_PUBLIC_SEAL_AGGREGATOR_URL?.trim() || undefined,
-  };
-
   const contract: ArciveContractConfig = {
     packageId: process.env.NEXT_PUBLIC_DECENDRIVE_PACKAGE_ID?.trim() ?? "",
     legacyPackageIds: CONTRACT_LEGACY_PACKAGES[suiTier],
@@ -241,7 +228,7 @@ export function resolveNetworkConfig(): ArciveNetworkConfig {
     ? `${arc.name} + Sui/Walrus ${capitalize(suiTier)} (mixed)`
     : `${arc.name} + Sui/Walrus ${capitalize(suiTier)}`;
 
-  return { arc, sui, walrus, seal, contract, isMixed, label };
+  return { arc, sui, walrus, contract, isMixed, label };
 }
 
 let cached: ArciveNetworkConfig | null = null;
