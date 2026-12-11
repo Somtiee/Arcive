@@ -43,6 +43,7 @@ import type { ShareInvitationView } from "@/components/drive/types";
 import { matchesDriveSearch, type DriveSearchResult } from "@/lib/drive/search";
 
 import { TopNavbar } from "@/components/drive/top-navbar";
+import { OnboardingBanner } from "@/components/account/onboarding-banner";
 
 import type { OwnedFileView } from "@/components/drive/types";
 
@@ -1316,6 +1317,8 @@ export default function DashboardPage() {
             {VIEW_DESCRIPTIONS[currentView] ? (
               <p className="text-sm text-muted-foreground">{VIEW_DESCRIPTIONS[currentView]}</p>
             ) : null}
+
+            <OnboardingBanner />
 
             {currentView === "trash" && (
 

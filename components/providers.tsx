@@ -8,8 +8,11 @@ import { getJsonRpcFullnodeUrl } from "@mysten/sui/jsonRpc";
 import { TooltipProvider } from "@radix-ui/react-tooltip";
 import { ReactNode, useState } from "react";
 import { Toaster } from "sonner";
+import { WagmiProvider } from "wagmi";
 
+import { ArcProfileBinding } from "@/components/account/arc-profile-binding";
 import { ThemeProvider } from "@/components/theme/theme-provider";
+import { getWagmiConfig } from "@/lib/arc/wagmi";
 import { getNetworkConfig } from "@/lib/config/networks";
 
 /**
@@ -32,17 +35,21 @@ export function Providers({ children }: { children: ReactNode }) {
         },
       }),
   );
+  const [wagmiConfig] = useState(() => getWagmiConfig());
 
   return (
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
-        <SuiClientProvider networks={networks} defaultNetwork={suiTier}>
-          <WalletProvider autoConnect={false}>
-            <TooltipProvider delayDuration={200} skipDelayDuration={100}>
-              {children}
-            </TooltipProvider>
-          </WalletProvider>
-        </SuiClientProvider>
+        <WagmiProvider config={wagmiConfig} reconnectOnMount>
+          <SuiClientProvider networks={networks} defaultNetwork={suiTier}>
+            <WalletProvider autoConnect={false}>
+              <TooltipProvider delayDuration={200} skipDelayDuration={100}>
+                <ArcProfileBinding />
+                {children}
+              </TooltipProvider>
+            </WalletProvider>
+          </SuiClientProvider>
+        </WagmiProvider>
         <Toaster
           richColors
           position="top-right"

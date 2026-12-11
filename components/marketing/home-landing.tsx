@@ -169,12 +169,12 @@ function Hero() {
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Button asChild size="xl" className="rounded-full px-8">
-                <Link href="/dashboard">
-                  Launch app <ArrowRight className="h-4 w-4" />
+                <Link href="/onboarding">
+                  Get started <ArrowRight className="h-4 w-4" />
                 </Link>
               </Button>
               <Button asChild size="xl" variant="outline" className="rounded-full px-8">
-                <a href="#how">See how it works</a>
+                <Link href="/dashboard">Open dashboard</Link>
               </Button>
             </div>
           </div>
@@ -579,8 +579,8 @@ function FinalCta() {
             </p>
             <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
               <Button asChild size="xl" className="rounded-full px-8">
-                <Link href="/dashboard">
-                  Launch app <ArrowRight className="h-4 w-4" />
+                <Link href="/onboarding">
+                  Get started <ArrowRight className="h-4 w-4" />
                 </Link>
               </Button>
               <Button asChild size="xl" variant="outline" className="rounded-full px-8">
