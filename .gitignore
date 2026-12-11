@@ -14,3 +14,7 @@ pnpm-debug.log*
 *.tsbuildinfo
 .sui-cli
 contracts/ephemeral.pub
+
+# Any local env file, and throwaway test-wallet keys for npm run test:testnet
+.env*.local
+*wallets*.json
