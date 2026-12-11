@@ -2,7 +2,7 @@ import "server-only";
 
 import { getDecendrivePackageIdsForQuery } from "@/lib/sui/contract";
 import { coerceSuiAddress } from "@/lib/sui/share-invitations";
-import { queryEventsResilient, suiJsonRpc } from "@/lib/sui/rpc-resilient";
+import { queryEvents, querySentTransactionEvents } from "@/lib/sui/queries";
 
 export type ShareSentDraft = {
   invitationId: string;
@@ -14,9 +14,7 @@ export type ShareSentDraft = {
 };
 
 const MAX_TX_PAGES = 20;
-const TX_PAGE_SIZE = 50;
 const MAX_EVENT_PAGES = 20;
-const EVENT_PAGE_SIZE = 50;
 
 function parseShareSentEvent(
   parsed: Record<string, unknown> | undefined,
@@ -76,10 +74,7 @@ async function collectShareSentFromSenderEvents(sender: string): Promise<ShareSe
 
   let cursor: string | null = null;
   for (let page = 0; page < MAX_EVENT_PAGES; page++) {
-    const result = await queryEventsResilient(
-      { Sender: sender },
-      { cursor, limit: EVENT_PAGE_SIZE, order: "descending" },
-    );
+    const result = await queryEvents({ sender }, { cursor, order: "descending" });
 
     for (const event of result.data) {
       if (!isConfiguredShareSentEvent(event.type, packageIds)) {
@@ -99,7 +94,7 @@ async function collectShareSentFromSenderEvents(sender: string): Promise<ShareSe
   return dedupeDrafts(drafts);
 }
 
-/** Fallback: scan sender txs when event index is incomplete on some RPCs. */
+/** Fallback: scan the sender's transactions when the event query fails. */
 async function collectShareSentFromTransactions(sender: string): Promise<ShareSentDraft[]> {
   const senderLower = sender.toLowerCase();
   const packageIds = new Set(getDecendrivePackageIdsForQuery().map((id) => id.toLowerCase()));
@@ -107,25 +102,10 @@ async function collectShareSentFromTransactions(sender: string): Promise<ShareSe
 
   let cursor: string | null = null;
   for (let page = 0; page < MAX_TX_PAGES; page++) {
-    type TxPage = {
-      data?: Array<{
-        digest?: string;
-        events?: Array<{ type: string; parsedJson?: Record<string, unknown> }>;
-      }>;
-      hasNextPage?: boolean;
-      nextCursor?: string | null;
-    };
-    const result: TxPage = await suiJsonRpc<TxPage>("suix_queryTransactionBlocks", [
-      {
-        filter: { FromAddress: sender },
-        cursor,
-        options: { showEvents: true },
-        limit: TX_PAGE_SIZE,
-      },
-    ]);
+    const result = await querySentTransactionEvents(sender, { cursor });
 
-    for (const tx of result?.data ?? []) {
-      for (const event of tx.events ?? []) {
+    for (const tx of result.data) {
+      for (const event of tx.events) {
         if (!isConfiguredShareSentEvent(event.type, packageIds)) {
           continue;
         }
@@ -135,7 +115,7 @@ async function collectShareSentFromTransactions(sender: string): Promise<ShareSe
         }
       }
     }
-    if (!result?.hasNextPage || !result.nextCursor) {
+    if (!result.hasNextPage || !result.nextCursor) {
       break;
     }
     cursor = result.nextCursor;
@@ -146,7 +126,10 @@ async function collectShareSentFromTransactions(sender: string): Promise<ShareSe
 
 /** Collect outgoing share invitations sent by this wallet. */
 export async function collectShareSentDrafts(sender: string): Promise<ShareSentDraft[]> {
-  const fromEvents = await collectShareSentFromSenderEvents(sender);
-  const fromTransactions = await collectShareSentFromTransactions(sender);
-  return dedupeDrafts([...fromEvents, ...fromTransactions]);
+  try {
+    return await collectShareSentFromSenderEvents(sender);
+  } catch {
+    // GraphQL indexes every event, so the transaction scan is only a fallback for a failed event query.
+    return collectShareSentFromTransactions(sender);
+  }
 }

@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
 
-import { treasuryAddress } from "@/lib/env";
+import { MissingServerEnvError, getTreasuryAddress } from "@/lib/config/server-env";
 
 export async function GET() {
-  return NextResponse.json({
-    treasuryAddress,
-  });
+  try {
+    return NextResponse.json({ treasuryAddress: getTreasuryAddress() });
+  } catch (error) {
+    if (error instanceof MissingServerEnvError) {
+      return NextResponse.json({ error: "Treasury address is not configured." }, { status: 503 });
+    }
+    throw error;
+  }
 }

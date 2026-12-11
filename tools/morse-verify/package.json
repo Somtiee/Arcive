@@ -1,0 +1,18 @@
+{
+  "name": "arcive-morse-verify",
+  "private": true,
+  "type": "module",
+  "description": "Isolated, read-only check of Morse dCMS on Walrus/Sui Mainnet and Testnet. Not part of the ARCIVE app bundle.",
+  "scripts": {
+    "verify": "node verify.mjs"
+  },
+  "dependencies": {
+    "@arcadiasystems/morse-sdk": "0.12.0",
+    "@mysten/seal": "1.5.4",
+    "@mysten/sui": "2.39.1",
+    "@mysten/walrus": "1.2.39"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

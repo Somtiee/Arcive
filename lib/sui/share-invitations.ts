@@ -1,10 +1,10 @@
 import { toWalrusBlobId } from "@/lib/sui/blob-id";
 
 import { flagsToPermissions } from "@/lib/sui/share-crypto";
+import { walrusBlobUrl } from "@/lib/sui/walrus-read";
 
 
 
-const WALRUS_MAINNET_AGGREGATOR = "https://aggregator.walrus-mainnet.walrus.space";
 
 
 
@@ -76,6 +76,13 @@ export function coerceSuiAddress(raw: unknown): string {
 }
 
 function parseOptionId(raw: unknown): string | undefined {
+
+  // gRPC returns Option<ID> as the ID string or null; JSON-RPC wrapped it as { fields: { vec: [id] } }.
+  if (typeof raw === "string") {
+
+    return raw.trim() || undefined;
+
+  }
 
   if (!raw || typeof raw !== "object") {
 
@@ -241,7 +248,7 @@ export function parseShareInvitation(
 
     fileObjectId: parseOptionId(fields.file_object_id),
 
-    walrusUrl: `${WALRUS_MAINNET_AGGREGATOR}/v1/blobs/${blobId}`,
+    walrusUrl: walrusBlobUrl(blobId),
 
     date: new Date(createdAt).toISOString(),
 
@@ -302,7 +309,7 @@ export function statusFromInvitationFields(fields: Record<string, unknown>): {
 
 export async function getShareInvitationStatuses(invitationIds: string[]) {
 
-  const { getSuiClient } = await import("@/lib/sui/client");
+  const { getObjectRows } = await import("@/lib/sui/queries");
 
   const { isValidSuiAddress } = await import("@mysten/sui/utils");
 
@@ -328,39 +335,19 @@ export async function getShareInvitationStatuses(invitationIds: string[]) {
 
 
 
-  const client = getSuiClient();
+  for (const entry of await getObjectRows(unique)) {
 
-  for (let offset = 0; offset < unique.length; offset += 50) {
+    const objectId = entry.data?.objectId;
 
-    const chunk = unique.slice(offset, offset + 50);
+    const content = entry.data?.content;
 
-    const response = await client.multiGetObjects({
+    if (!objectId || !content) {
 
-      ids: chunk,
-
-      options: { showContent: true },
-
-    });
-
-
-
-    for (const entry of response) {
-
-      const objectId = entry.data?.objectId;
-
-      const content = entry.data?.content;
-
-      if (!objectId || !content || content.dataType !== "moveObject") {
-
-        continue;
-
-      }
-
-      const fields = content.fields as Record<string, unknown>;
-
-      statuses.set(objectId, statusFromInvitationFields(fields));
+      continue;
 
     }
+
+    statuses.set(objectId, statusFromInvitationFields(content.fields));
 
   }
 

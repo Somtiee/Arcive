@@ -4,13 +4,21 @@ import "@mysten/dapp-kit/dist/index.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SuiClientProvider, WalletProvider } from "@mysten/dapp-kit";
+import { getJsonRpcFullnodeUrl } from "@mysten/sui/jsonRpc";
 import { ReactNode, useState } from "react";
 import { Toaster } from "sonner";
 
-import { getSuiClient } from "@/lib/sui/client";
+import { getNetworkConfig } from "@/lib/config/networks";
 
+/**
+ * dapp-kit 1.x only accepts JSON-RPC network configs. ARCIVE does not read or execute through it
+ * (see lib/sui/use-transaction-executor.ts, which builds and executes over gRPC), so this only tells
+ * dapp-kit which network the wallet should be on. Features of dapp-kit that read through it, such as
+ * SuiNS names in its connect button, fall back to the plain address on fullnodes without JSON-RPC.
+ */
+const suiTier = getNetworkConfig().sui.tier;
 const networks = {
-  mainnet: getSuiClient(),
+  [suiTier]: { url: getJsonRpcFullnodeUrl(suiTier), network: suiTier },
 };
 
 type ProvidersProps = {
@@ -33,7 +41,7 @@ export function Providers({ children }: ProvidersProps) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <SuiClientProvider networks={networks} defaultNetwork="mainnet">
+      <SuiClientProvider networks={networks} defaultNetwork={suiTier}>
         <WalletProvider autoConnect={false}>{children}</WalletProvider>
       </SuiClientProvider>
       <Toaster richColors position="top-right" />

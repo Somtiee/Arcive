@@ -1,113 +1,67 @@
 import { isValidSuiAddress } from "@mysten/sui/utils";
 
 import { getSuiClient } from "./client";
+import { getWalCoinType } from "./walrus-network";
 
-export const WAL_COIN_TYPE =
-  "0x356a26eb9e012a68958082340d4c4116e7f55615cf27affcff209cf0ae544f59::wal::WAL";
+/**
+ * Sui wallet balances. ARCIVE does not swap tokens: users fund their wallet with SUI (gas and fees)
+ * and WAL (Walrus storage) themselves.
+ */
 
-export type WalletEncryptionSigner = (message: Uint8Array) => Promise<Uint8Array>;
+const MIST_PER_UNIT = 1_000_000_000;
 
-type DerivedWalletEncryptionKey = {
-  keyBytes: Uint8Array<ArrayBuffer>;
-  keyHashHex: string;
+export type TokenBalance = {
+  /** Base units (MIST for SUI, FROST for WAL), both 9 decimals. */
+  totalMist: bigint;
+  /** Display amount. Not for arithmetic on large balances. */
+  total: number;
 };
 
-const derivedEncryptionKeyCache = new Map<string, Promise<DerivedWalletEncryptionKey>>();
-
-export function clearWalletEncryptionKeyCache(ownerAddress?: string) {
-  if (ownerAddress) {
-    derivedEncryptionKeyCache.delete(ownerAddress.toLowerCase());
-    return;
-  }
-  derivedEncryptionKeyCache.clear();
-}
-
-function toHex(bytes: Uint8Array) {
-  return Array.from(bytes)
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-export function estimateWalRequired(fileSizeBytes: number) {
-  // Conservative estimate for storage reservation + Walrus write overhead.
-  return 0.05 + (fileSizeBytes / 1_000_000_000) * 0.25;
-}
-
-export function formatWalAmount(amount: number) {
-  return amount.toFixed(3);
-}
-
-export async function getWALBalance(address: string) {
+async function getBalance(address: string, coinType?: string): Promise<TokenBalance> {
   if (!isValidSuiAddress(address)) {
-    throw new Error("Invalid wallet address for WAL balance check.");
+    throw new Error("Invalid wallet address for balance check.");
   }
-
-  const client = getSuiClient();
-  const balance = await client.getBalance({
-    owner: address,
-    coinType: WAL_COIN_TYPE,
-  });
-
-  const totalMist = Number(balance.totalBalance ?? 0);
-  const totalWal = totalMist / 1_000_000_000;
-
-  return {
-    totalMist,
-    totalWal,
-  };
+  const { balance } = await getSuiClient().core.getBalance({ owner: address, coinType });
+  const totalMist = BigInt(balance.balance ?? "0");
+  return { totalMist, total: Number(totalMist) / MIST_PER_UNIT };
 }
 
 export async function getSuiBalance(address: string) {
-  if (!isValidSuiAddress(address)) {
-    throw new Error("Invalid wallet address for SUI balance check.");
-  }
-
-  const client = getSuiClient();
-  const balance = await client.getBalance({
-    owner: address,
-  });
-
-  const totalMist = Number(balance.totalBalance ?? 0);
-  const totalSui = totalMist / 1_000_000_000;
-
-  return {
-    totalMist,
-    totalSui,
-  };
+  const balance = await getBalance(address);
+  return { totalMist: balance.totalMist, totalSui: balance.total };
 }
 
-async function deriveWalletEncryptionKeyOnce(
-  ownerAddress: string,
-  signer: WalletEncryptionSigner,
-): Promise<DerivedWalletEncryptionKey> {
-  const message = new TextEncoder().encode(
-    `DecenDrive::SealFallback::${ownerAddress.toLowerCase()}::Mainnet`,
-  );
-
-  const signatureBytes = await signer(message);
-  const digestInput = Uint8Array.from(signatureBytes);
-  const hashBuffer = await crypto.subtle.digest("SHA-256", digestInput);
-  const keyBytes = Uint8Array.from(new Uint8Array(hashBuffer)) as Uint8Array<ArrayBuffer>;
-
-  return {
-    keyBytes,
-    keyHashHex: toHex(keyBytes),
-  };
+export async function getWALBalance(address: string) {
+  const balance = await getBalance(address, await getWalCoinType());
+  return { totalMist: balance.totalMist, totalWal: balance.total };
 }
 
-/** Derives the wallet encryption key. Signs at most once per wallet per browser session. */
-export async function deriveWalletEncryptionKey(
-  ownerAddress: string,
-  signer: WalletEncryptionSigner,
-) {
-  const cacheKey = ownerAddress.toLowerCase();
-  let pending = derivedEncryptionKeyCache.get(cacheKey);
-  if (!pending) {
-    pending = deriveWalletEncryptionKeyOnce(ownerAddress, signer).catch((error) => {
-      derivedEncryptionKeyCache.delete(cacheKey);
-      throw error;
-    });
-    derivedEncryptionKeyCache.set(cacheKey, pending);
+/** WAL amount in FROST, for display. */
+export function formatWal(frost: bigint, fractionDigits = 4) {
+  return `${(Number(frost) / MIST_PER_UNIT).toFixed(fractionDigits)} WAL`;
+}
+
+export class InsufficientWalError extends Error {
+  constructor(
+    readonly requiredWal: number,
+    readonly balanceWal: number,
+    purpose: string,
+  ) {
+    super(
+      `You need about ${requiredWal.toFixed(4)} WAL to ${purpose}, but this wallet holds ${balanceWal.toFixed(4)} WAL. ` +
+        "Add WAL to your wallet and try again.",
+    );
+    this.name = "InsufficientWalError";
   }
-  return pending;
+}
+
+/** Throws {@link InsufficientWalError} when the wallet cannot pay `requiredWalMist` of storage. */
+export async function assertWalBalance(address: string, requiredWalMist: bigint, purpose: string) {
+  if (requiredWalMist <= 0n) {
+    return;
+  }
+  const balance = await getWALBalance(address);
+  if (balance.totalMist < requiredWalMist) {
+    throw new InsufficientWalError(Number(requiredWalMist) / MIST_PER_UNIT, balance.totalWal, purpose);
+  }
 }

@@ -1,7 +1,7 @@
 import { toHex } from "@mysten/bcs";
 
-import type { WalletEncryptionSigner } from "./wallet";
-import { deriveWalletEncryptionKey } from "./wallet";
+import type { WalletEncryptionSigner } from "./encryption";
+import { deriveWalletEncryptionKey } from "./encryption";
 
 /** Permission flags aligned with on-chain ShareInvitation.permissions */
 export const SHARE_PERM_VIEW = 1;

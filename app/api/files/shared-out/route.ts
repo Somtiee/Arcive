@@ -7,7 +7,7 @@ import { paginateSlice, parsePageParams } from "@/lib/drive/pagination";
 import type { SharedOutItem } from "@/components/drive/types";
 
 import { getDecendrivePackageIdsForQuery } from "@/lib/sui/contract";
-import { multiGetObjectsResilient } from "@/lib/sui/rpc-resilient";
+import { getObjectRows } from "@/lib/sui/queries";
 
 import { collectShareSentDrafts, type ShareSentDraft } from "@/lib/sui/collect-share-sent";
 
@@ -70,7 +70,7 @@ async function fetchInvitationObjects(invitationIds: string[]) {
 
   for (let offset = 0; offset < unique.length; offset += 50) {
     const chunk = unique.slice(offset, offset + 50);
-    const response = await multiGetObjectsResilient(chunk, { showContent: true });
+    const response = await getObjectRows(chunk);
     for (const entry of response) {
       const objectId = entry.data?.objectId;
       const content = entry.data?.content as Record<string, unknown> | undefined;

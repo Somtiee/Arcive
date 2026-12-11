@@ -1,5 +1,5 @@
 {
-  "name": "decendrive",
+  "name": "arcive",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -10,42 +10,43 @@
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "publish:contract": "node scripts/publish-contract.mjs",
-    "upgrade:contract": "node scripts/upgrade-contract.mjs"
+    "upgrade:contract": "node scripts/upgrade-contract.mjs",
+    "verify:network": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/verify-network.mjs"
   },
   "dependencies": {
-    "@cetusprotocol/aggregator-sdk": "^1.5.5",
-    "@mysten/dapp-kit": "latest",
-    "@mysten/seal": "latest",
-    "@mysten/sui": "latest",
-    "@mysten/walrus": "latest",
-    "@radix-ui/react-progress": "latest",
-    "@radix-ui/react-separator": "latest",
-    "@radix-ui/react-slot": "latest",
-    "@tanstack/react-query": "latest",
-    "@tatumio/tatum": "latest",
-    "class-variance-authority": "latest",
-    "clsx": "latest",
-    "date-fns": "latest",
-    "lucide-react": "latest",
-    "next": "latest",
-    "react": "latest",
-    "react-dom": "latest",
-    "sonner": "latest",
-    "tailwind-merge": "latest",
-    "zustand": "latest"
+    "@mysten/dapp-kit": "1.0.6",
+    "@mysten/sui": "2.17.0",
+    "@mysten/walrus": "1.1.7",
+    "@radix-ui/react-progress": "1.1.8",
+    "@radix-ui/react-separator": "1.1.8",
+    "@radix-ui/react-slot": "1.2.4",
+    "@tanstack/react-query": "5.100.14",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "date-fns": "4.3.0",
+    "lucide-react": "1.17.0",
+    "next": "16.2.6",
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
+    "sonner": "2.0.7",
+    "tailwind-merge": "3.6.0",
+    "zustand": "5.0.14"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4.3.0",
-    "@types/node": "latest",
-    "@types/react": "latest",
-    "@types/react-dom": "latest",
-    "autoprefixer": "latest",
-    "eslint": "latest",
-    "eslint-config-next": "latest",
-    "postcss": "latest",
-    "prettier": "latest",
-    "prettier-plugin-tailwindcss": "latest",
-    "tailwindcss": "latest",
-    "typescript": "latest"
+    "@tailwindcss/postcss": "4.3.0",
+    "@types/node": "25.9.1",
+    "@types/react": "19.2.15",
+    "@types/react-dom": "19.2.3",
+    "autoprefixer": "10.5.0",
+    "eslint": "9.39.4",
+    "eslint-config-next": "16.2.6",
+    "postcss": "8.5.15",
+    "prettier": "3.8.3",
+    "prettier-plugin-tailwindcss": "0.8.0",
+    "tailwindcss": "4.3.0",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=20.9.0"
   }
 }

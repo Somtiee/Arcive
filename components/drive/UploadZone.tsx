@@ -1,11 +1,7 @@
 "use client";
 
 import { fromBase64 } from "@mysten/bcs";
-import {
-  useCurrentAccount,
-  useSignAndExecuteTransaction,
-  useSignPersonalMessage,
-} from "@mysten/dapp-kit";
+import { useCurrentAccount, useSignPersonalMessage } from "@mysten/dapp-kit";
 import {
   CheckCircle2,
   FileUp,
@@ -26,15 +22,18 @@ import { recordUpload } from "@/lib/drive/activity";
 import { Pagination } from "@/components/drive/Pagination";
 import { saveFileMeta } from "@/lib/drive/file-metadata";
 import { paginateSlice } from "@/lib/drive/pagination";
+import { getNetworkConfig } from "@/lib/config/networks";
+import { ENCRYPTED_PAYLOAD_OVERHEAD_BYTES, encryptFileForOwner } from "@/lib/sui/encryption";
+import { useSuiTransactionExecutor } from "@/lib/sui/use-transaction-executor";
+import { InsufficientWalError, formatWal } from "@/lib/sui/wallet";
 import {
-  ensureStorageCreditsForUpload,
-  encryptFileWithSeal,
-  estimateTotalSuiForUpload,
-  toPremiumFeeLabel,
+  assertWalBalanceForUploads,
+  calculateDynamicFeeSui,
+  checkWalBalanceForUploads,
   registerFileOnSui,
+  toPremiumFeeLabel,
   uploadToWalrus,
 } from "@/lib/sui/walrus";
-import { getSuiBalance } from "@/lib/sui/wallet";
 import { cn } from "@/lib/utils";
 
 type UploadStage = "queued" | "encrypting" | "walrus" | "registering" | "success" | "error";
@@ -76,16 +75,6 @@ function shorten(value: string, start = 6, end = 4) {
   return `${value.slice(0, start)}...${value.slice(-end)}`;
 }
 
-function getDigestFromResult(result: unknown) {
-  if (result && typeof result === "object") {
-    const record = result as Record<string, unknown>;
-    if (typeof record.digest === "string") {
-      return record.digest;
-    }
-  }
-  throw new Error("Wallet did not return a transaction digest.");
-}
-
 function getSignatureBytes(result: unknown) {
   if (result && typeof result === "object") {
     const record = result as Record<string, unknown>;
@@ -125,8 +114,8 @@ function toUserFriendlyErrorMessage(rawMessage: string) {
     return "Storage relay verification failed. Please retry upload.";
   }
 
-  if (message.includes("add more sui")) {
-    return "Add more SUI to continue";
+  if (message.includes("insufficient") && message.includes("gas")) {
+    return "Add more SUI to pay network fees.";
   }
 
   return rawMessage;
@@ -138,45 +127,53 @@ export function UploadZone({
   onUploadPageChange,
 }: UploadZoneProps) {
   const account = useCurrentAccount();
-  const { mutateAsync: signAndExecuteTransaction, isPending } = useSignAndExecuteTransaction();
+  const { executeTransaction, isPending } = useSuiTransactionExecutor();
   const { mutateAsync: signPersonalMessage, isPending: isSigningMessage } = useSignPersonalMessage();
   const [items, setItems] = useState<UploadItem[]>([]);
   const [dragActive, setDragActive] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [currentStep, setCurrentStep] = useState<string>("Ready");
-  const [hasEnoughSui, setHasEnoughSui] = useState<boolean | null>(null);
+  const [walFunding, setWalFunding] = useState<{ requiredWalMist: bigint; hasEnoughWal: boolean } | null>(null);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
   const walletAddress = account?.address ?? null;
   const walletReady = Boolean(account?.address);
-  const estimatedTotalSuiLabel = useMemo(() => {
-    const totalSize = items.reduce((sum, item) => sum + item.file.size, 0);
-    return toPremiumFeeLabel(estimateTotalSuiForUpload(totalSize));
-  }, [items]);
+  const pendingPayloadSizes = useMemo(
+    () =>
+      items
+        .filter((item) => item.stage === "queued" || item.stage === "error")
+        .map((item) => item.file.size + ENCRYPTED_PAYLOAD_OVERHEAD_BYTES),
+    [items],
+  );
+  const appFeeSuiLabel = useMemo(
+    () => toPremiumFeeLabel(items.reduce((sum, item) => sum + calculateDynamicFeeSui(item.file.size), 0)),
+    [items],
+  );
+  const hasEnoughWal = walFunding?.hasEnoughWal ?? null;
 
   useEffect(() => {
+    let cancelled = false;
     async function refreshFundingStatus() {
-      if (!walletAddress) {
-        setHasEnoughSui(null);
+      if (!walletAddress || pendingPayloadSizes.length === 0) {
+        setWalFunding(null);
         return;
       }
-
-      const totalSize = items.reduce((sum, item) => sum + item.file.size, 0);
-      const neededSui = estimateTotalSuiForUpload(totalSize);
-      if (totalSize <= 0) {
-        setHasEnoughSui(true);
-        return;
-      }
-
       try {
-        const balance = await getSuiBalance(walletAddress);
-        setHasEnoughSui(balance.totalSui >= neededSui);
+        const funding = await checkWalBalanceForUploads(walletAddress, pendingPayloadSizes);
+        if (!cancelled) {
+          setWalFunding(funding);
+        }
       } catch {
-        setHasEnoughSui(null);
+        if (!cancelled) {
+          setWalFunding(null);
+        }
       }
     }
 
     void refreshFundingStatus();
-  }, [items, walletAddress]);
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingPayloadSizes, walletAddress]);
 
   useEffect(() => {
     if (!successBanner) {
@@ -236,7 +233,6 @@ export function UploadZone({
       return;
     }
     setIsUploading(true);
-    const totalSize = queued.reduce((sum, item) => sum + item.file.size, 0);
     const signer = async (message: Uint8Array) => {
       const result = await signPersonalMessage({
         message,
@@ -244,40 +240,19 @@ export function UploadZone({
       return getSignatureBytes(result);
     };
 
-    setCurrentStep("1. Buying storage credits with SUI");
-    toast.loading("Preparing upload funding from SUI...", { id: "autofund" });
-
+    setCurrentStep("1. Checking WAL balance");
     try {
-      const prep = await ensureStorageCreditsForUpload(
-        {
-          address: walletAddress,
-          executeTransaction: async (transaction) => {
-            const result = await signAndExecuteTransaction({
-              transaction,
-              chain: "sui:mainnet",
-            });
-            return { digest: getDigestFromResult(result) };
-          },
-        },
-        totalSize,
+      // Storage is paid in WAL from this wallet. ARCIVE never swaps SUI for WAL.
+      await assertWalBalanceForUploads(
+        walletAddress,
+        queued.map((item) => item.file.size + ENCRYPTED_PAYLOAD_OVERHEAD_BYTES),
       );
-
-      if (prep.swapPerformed) {
-        toast.success("Funding ready. Continuing upload.", {
-          id: "autofund",
-        });
-      } else {
-        toast.dismiss("autofund");
-      }
     } catch (error) {
-      toast.dismiss("autofund");
-      const message = error instanceof Error ? error.message : "Upload funding failed.";
-      const friendlyMessage = toUserFriendlyErrorMessage(message);
-      if (friendlyMessage.toLowerCase().includes("add more sui")) {
-        toast.error("Add more SUI to continue");
-      } else {
-        toast.error(friendlyMessage);
-      }
+      const message =
+        error instanceof InsufficientWalError
+          ? error.message
+          : toUserFriendlyErrorMessage(error instanceof Error ? error.message : "Could not check your WAL balance.");
+      toast.error(message);
       setIsUploading(false);
       setCurrentStep("Ready");
       return;
@@ -289,9 +264,7 @@ export function UploadZone({
       try {
         updateItem(item.id, { stage: "encrypting", progress: 12, error: undefined });
         setCurrentStep("2. Encrypting");
-        const encrypted = await encryptFileWithSeal(item.file, walletAddress, {
-          signer,
-        });
+        const encrypted = await encryptFileForOwner(item.file, walletAddress, signer);
 
         updateItem(item.id, { stage: "walrus", progress: 45 });
         setCurrentStep("3. Uploading to decentralized storage");
@@ -307,16 +280,7 @@ export function UploadZone({
         setCurrentStep("4. Registering on Sui");
 
         const registration = await registerFileOnSui(
-          {
-            address: walletAddress,
-            executeTransaction: async (transaction) => {
-              const result = await signAndExecuteTransaction({
-                transaction,
-                chain: "sui:mainnet",
-              });
-              return { digest: getDigestFromResult(result) };
-            },
-          },
+          { address: walletAddress, executeTransaction },
           walrusUpload.blobId,
           {
             name: item.file.name,
@@ -368,9 +332,7 @@ export function UploadZone({
           error: friendlyMessage,
         });
         toast.error(`Failed to upload ${item.file.name}`, {
-          description: friendlyMessage.toLowerCase().includes("add more sui")
-            ? "Add more SUI to continue"
-            : friendlyMessage,
+          description: friendlyMessage,
         });
       }
     }
@@ -386,12 +348,12 @@ export function UploadZone({
     <Card className="border-border/70 bg-card/70">
       <CardHeader className="gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-lg">Secure Mainnet Uploads</CardTitle>
+          <CardTitle className="text-lg">Secure Uploads</CardTitle>
           <Badge variant="outline">{items.length} selected</Badge>
         </div>
         <CardDescription>
-          Files are encrypted in your browser (Seal), stored on Walrus, and registered on Sui mainnet — you
-          hold the keys; we cannot read your content.
+          Files are encrypted in your browser, stored on Walrus, and registered on Sui{" "}
+          {getNetworkConfig().sui.tier}.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -409,10 +371,10 @@ export function UploadZone({
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1">
               <Coins className="h-3.5 w-3.5" />
-              Estimated: {estimatedTotalSuiLabel} total (includes auto-conversion)
+              Storage: {walFunding ? `~${formatWal(walFunding.requiredWalMist)}` : "—"} · App fee: {appFeeSuiLabel} + gas
             </span>
-            <span>Just hold SUI — we auto-convert what you need (one click).</span>
-            <span>Flow: Buying with SUI → Encrypting → Uploading → Registering</span>
+            <span>Pay storage with WAL and fees with SUI from your own wallet.</span>
+            <span>Flow: Checking WAL → Encrypting → Uploading → Registering</span>
             <span>Current step: {currentStep}</span>
             <span>No file size limits.</span>
           </div>
@@ -439,7 +401,7 @@ export function UploadZone({
           <UploadCloud className="mb-3 h-10 w-10 text-primary" />
           <p className="text-sm font-medium">Drag & drop files to encrypt and upload</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Stored on decentralized mainnet storage and indexed with a Sui transaction digest.
+            Stored on Walrus and indexed with a Sui transaction digest.
           </p>
           <input
             className="sr-only"
@@ -459,7 +421,7 @@ export function UploadZone({
             onClick={() => {
               void runUploadPipeline();
             }}
-            disabled={!walletReady || hasEnoughSui === false || isUploading || isPending || items.length === 0}
+            disabled={!walletReady || hasEnoughWal === false || isUploading || isPending || items.length === 0}
             className="border border-primary/40 bg-primary/90 shadow-[0_0_16px_rgba(56,189,248,0.25)] transition duration-200 hover:scale-[1.02] hover:border-sky-300 hover:bg-primary hover:shadow-[0_0_24px_rgba(56,189,248,0.45)] active:scale-[0.98] disabled:hover:scale-100 disabled:hover:shadow-none"
           >
             {(isUploading || isPending || isSigningMessage) && (
@@ -471,7 +433,7 @@ export function UploadZone({
           {!walletReady && (
             <Badge variant="outline">Connect wallet to start upload</Badge>
           )}
-          {walletReady && hasEnoughSui === false && <Badge variant="outline">Add more SUI to continue</Badge>}
+          {walletReady && hasEnoughWal === false && <Badge variant="outline">Add WAL to your wallet to continue</Badge>}
           {items.some((item) => item.stage === "queued" || item.stage === "error") && (
             <Button
               type="button"

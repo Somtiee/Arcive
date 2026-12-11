@@ -1,19 +1,19 @@
 import { NextResponse } from "next/server";
 
-import { getSuiClient, validateSuiMainnetConnection } from "@/lib/sui/client";
+import { getNetworkConfig } from "@/lib/config/networks";
+import { checkSuiConnection } from "@/lib/sui/client";
 
 export async function GET() {
+  const config = getNetworkConfig();
   try {
-    const client = getSuiClient();
-    const checkpoint = await validateSuiMainnetConnection();
-
+    const { chainIdentifier, checkpoint } = await checkSuiConnection();
     return NextResponse.json(
       {
         ok: true,
-        network: "mainnet",
-        endpoint: "https://sui-mainnet.gateway.tatum.io",
+        network: config.label,
+        sui: { network: config.sui.tier, grpc: config.sui.grpcUrl, graphql: config.sui.graphqlUrl },
+        chainId: chainIdentifier,
         checkpoint,
-        chainId: await client.getChainIdentifier(),
       },
       { status: 200 },
     );
@@ -21,7 +21,8 @@ export async function GET() {
     return NextResponse.json(
       {
         ok: false,
-        error: "Unable to reach Sui RPC.",
+        network: config.label,
+        error: "Unable to reach the Sui network.",
       },
       { status: 503 },
     );

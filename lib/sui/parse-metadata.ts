@@ -16,10 +16,9 @@ export function parseVecMapMetadata(raw: unknown): Record<string, string> {
     if (!entry || typeof entry !== "object") {
       continue;
     }
-    const entryFields = (entry as Record<string, unknown>).fields as Record<string, unknown> | undefined;
-    if (!entryFields) {
-      continue;
-    }
+    // JSON-RPC wrapped each entry as { fields: { key, value } }; gRPC returns { key, value }.
+    const entryRecord = entry as Record<string, unknown>;
+    const entryFields = (entryRecord.fields ?? entryRecord) as Record<string, unknown>;
     const key = String(entryFields.key ?? entryFields.name ?? "");
     const value = String(entryFields.value ?? "");
     if (key) {

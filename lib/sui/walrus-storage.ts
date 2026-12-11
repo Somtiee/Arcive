@@ -1,9 +1,7 @@
 import { Transaction } from "@mysten/sui/transactions";
-import { MAINNET_WALRUS_PACKAGE_CONFIG, WalrusClient } from "@mysten/walrus";
 
-import { getSuiClient } from "@/lib/sui/client";
-import { buildSuiToWalSwapTransaction } from "@/lib/sui/swap";
-import { getSuiBalance, getWALBalance } from "@/lib/sui/wallet";
+import { assertWalBalance } from "@/lib/sui/wallet";
+import { createWalrusClient } from "@/lib/sui/walrus-network";
 
 /** Initial prepaid storage period on upload. */
 export const WALRUS_INITIAL_EPOCHS = 5;
@@ -28,17 +26,8 @@ export type WalrusBlobStorage = {
   storageSize: number;
 };
 
-type WalletExecutor = {
-  address: string;
-  executeTransaction: (transaction: Transaction) => Promise<{ digest: string }>;
-};
-
 function getWalrusClient() {
-  return new WalrusClient({
-    network: "mainnet",
-    packageConfig: MAINNET_WALRUS_PACKAGE_CONFIG,
-    suiClient: getSuiClient(),
-  });
+  return createWalrusClient();
 }
 
 /** Parse nested Walrus `Storage` fields from a Sui object content payload. */
@@ -90,52 +79,58 @@ export function shouldRenewWalrusStorage(
   return epochsUntilExpiry(endEpoch, currentEpoch) <= bufferEpochs;
 }
 
-export async function estimateWalForBlobExtensions(
-  blobs: Array<{ storageSize: number }>,
+/** Walrus prices storage per 1 MiB of encoded size (`BYTES_PER_UNIT_SIZE` in the Walrus contracts and SDK). */
+const WALRUS_BYTES_PER_STORAGE_UNIT = 1024 * 1024;
+
+export type BlobSizeForPricing = {
+  /** On-chain `storage.storage_size`: the encoded size Walrus already reserved. Preferred. */
+  encodedSize?: number;
+  /** Original file size, used only when the encoded size is unknown. */
+  unencodedSize?: number;
+};
+
+/**
+ * Live WAL cost (in FROST) to extend the given blobs by `epochs`, priced from the Walrus system object.
+ *
+ * An extension pays storage only (no write fee) for the size already reserved on-chain. That size is
+ * already encoded, so it is priced directly; passing it to `WalrusClient.storageCost`, which encodes its
+ * input again, would overstate the cost.
+ */
+export async function estimateWalMistForBlobExtensions(
+  blobs: BlobSizeForPricing[],
   epochs: number,
-): Promise<number> {
+): Promise<bigint> {
   if (blobs.length === 0 || epochs <= 0) {
-    return 0;
+    return 0n;
   }
 
   const walrusClient = getWalrusClient();
+  const system = await walrusClient.systemState();
+  const pricePerUnitPerEpoch = BigInt(system.storage_price_per_unit_size);
+
   let totalMist = 0n;
   for (const blob of blobs) {
-    const size = blob.storageSize > 0 ? blob.storageSize : 1024;
-    const { storageCost } = await walrusClient.storageCost(size, epochs);
-    totalMist += storageCost;
+    if (blob.encodedSize && blob.encodedSize > 0) {
+      const units = BigInt(Math.ceil(blob.encodedSize / WALRUS_BYTES_PER_STORAGE_UNIT));
+      totalMist += units * pricePerUnitPerEpoch * BigInt(epochs);
+    } else {
+      // Unknown reservation: let the SDK encode the original size (storage part only).
+      const { storageCost } = await walrusClient.storageCost(Math.max(1, blob.unencodedSize ?? 1), epochs);
+      totalMist += storageCost;
+    }
   }
-  return Number(totalMist) / 1_000_000_000;
+  return totalMist;
 }
 
-export async function ensureWalBalanceForExtensions(
-  wallet: WalletExecutor,
-  requiredWal: number,
-): Promise<{ swapPerformed: boolean; swapDigest?: string }> {
-  if (requiredWal <= 0) {
-    return { swapPerformed: false };
-  }
+/** Live WAL cost (in FROST) to store a new blob of `unencodedSize` bytes for `epochs`: storage plus write fee. */
+export async function estimateWalMistForUpload(unencodedSize: number, epochs = WALRUS_INITIAL_EPOCHS): Promise<bigint> {
+  const { totalCost } = await getWalrusClient().storageCost(Math.max(1, unencodedSize), epochs);
+  return totalCost;
+}
 
-  const walBalance = await getWALBalance(wallet.address);
-  const missingWal = Math.max(0, requiredWal - walBalance.totalWal);
-  if (missingWal <= 0) {
-    return { swapPerformed: false };
-  }
-
-  const requiredWalMist = BigInt(Math.ceil(missingWal * 1_000_000_000));
-  const swap = await buildSuiToWalSwapTransaction({ requiredWalMist });
-  const suiBalance = await getSuiBalance(wallet.address);
-  if (BigInt(suiBalance.totalMist) < swap.estimatedSuiInMist) {
-    throw new Error("Add more SUI to renew Walrus storage (WAL balance too low).");
-  }
-
-  const swapResult = await wallet.executeTransaction(swap.txb);
-  const postSwapWal = await getWALBalance(wallet.address);
-  if (postSwapWal.totalWal + 0.000001 < requiredWal) {
-    throw new Error("Storage funding is still pending. Please retry renewal in a moment.");
-  }
-
-  return { swapPerformed: true, swapDigest: swapResult.digest };
+/** Throws InsufficientWalError when the wallet cannot pay for the extension. No swap is attempted. */
+export async function assertWalBalanceForExtensions(address: string, requiredWalMist: bigint) {
+  await assertWalBalance(address, requiredWalMist, "renew Walrus storage");
 }
 
 /** Batch-extend multiple Walrus blobs in a single wallet transaction. */

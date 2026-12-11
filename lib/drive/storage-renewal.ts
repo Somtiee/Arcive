@@ -8,8 +8,8 @@ import {
   WALRUS_EXTEND_EPOCHS,
   WALRUS_RENEWAL_BUFFER_EPOCHS,
   buildExtendBlobsTransaction,
-  ensureWalBalanceForExtensions,
-  estimateWalForBlobExtensions,
+  assertWalBalanceForExtensions,
+  estimateWalMistForBlobExtensions,
   shouldRenewWalrusStorage,
 } from "@/lib/sui/walrus-storage";
 import type { Transaction } from "@mysten/sui/transactions";
@@ -34,7 +34,10 @@ export type RenewalCandidate = {
   blobId: string;
   name: string;
   storageEndEpoch: number;
-  storageSize: number;
+  /** Encoded size reserved on-chain, when known. */
+  storageSize?: number;
+  /** Original file size. */
+  size: number;
 };
 
 function readRenewalCache(): RenewalCache {
@@ -60,7 +63,8 @@ export function toRenewalCandidate(file: OwnedFileView): RenewalCandidate | null
     blobId: file.blobId,
     name: file.name,
     storageEndEpoch: file.storageEndEpoch,
-    storageSize: file.storageSize ?? file.size,
+    storageSize: file.storageSize,
+    size: file.size,
   };
 }
 
@@ -110,11 +114,12 @@ export async function renewWalrusStorageBatch(input: {
     return { renewed: 0, digest: "" };
   }
 
-  const requiredWal = await estimateWalForBlobExtensions(
-    input.candidates.map((file) => ({ storageSize: file.storageSize })),
+  // Users supply WAL themselves; there is no automatic SUI-to-WAL swap.
+  const requiredWalMist = await estimateWalMistForBlobExtensions(
+    input.candidates.map((file) => ({ encodedSize: file.storageSize, unencodedSize: file.size })),
     epochs,
   );
-  await ensureWalBalanceForExtensions(input.wallet, requiredWal);
+  await assertWalBalanceForExtensions(input.wallet.address, requiredWalMist);
 
   const tx = await buildExtendBlobsTransaction(
     input.candidates.map((file) => file.objectId),

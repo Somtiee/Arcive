@@ -1,56 +1,48 @@
-import { JsonRpcHTTPTransport, SuiJsonRpcClient } from "@mysten/sui/jsonRpc";
+import { SuiGraphQLClient } from "@mysten/sui/graphql";
+import { SuiGrpcClient } from "@mysten/sui/grpc";
 
-const MAINNET_NETWORK = "mainnet";
-const TATUM_SUI_MAINNET_RPC_URL = "https://sui-mainnet.gateway.tatum.io";
-const INTERNAL_RPC_PROXY_PATH = "/api/sui-rpc";
+import { getNetworkConfig } from "@/lib/config/networks";
 
-let singletonClient: SuiJsonRpcClient | null = null;
+/**
+ * Sui network clients.
+ *
+ * Sui Foundation full nodes stopped serving JSON-RPC in 2026 (see
+ * https://docs.sui.io/develop/accessing-data/json-rpc-migration). ARCIVE therefore uses:
+ *   - gRPC (SuiGrpcClient) for objects, balances, dynamic fields and transaction execution;
+ *   - GraphQL (SuiGraphQLClient) for event and transaction history, which gRPC full nodes do not index.
+ *
+ * Both clients talk to the endpoints in lib/config/networks.ts directly, from the browser and the
+ * server alike. No API key or proxy is needed.
+ */
 
-function assertMainnetOnly() {
-  const configuredNetwork = process.env.NEXT_PUBLIC_SUI_NETWORK?.toLowerCase();
-  if (configuredNetwork && configuredNetwork !== MAINNET_NETWORK) {
-    throw new Error("DecenDrive is configured for Sui mainnet only.");
+let grpcClient: SuiGrpcClient | null = null;
+let graphqlClient: SuiGraphQLClient | null = null;
+
+/** The gRPC client. Also satisfies the core-API client the Walrus and Seal SDKs expect. */
+export function getSuiClient(): SuiGrpcClient {
+  if (!grpcClient) {
+    const { sui } = getNetworkConfig();
+    grpcClient = new SuiGrpcClient({ network: sui.tier, baseUrl: sui.grpcUrl });
   }
+  return grpcClient;
 }
 
-function getServerHeaders() {
-  const apiKey = process.env.TATUM_API_KEY;
-  if (!apiKey) {
-    return undefined;
+export function getSuiGraphQLClient(): SuiGraphQLClient {
+  if (!graphqlClient) {
+    const { sui } = getNetworkConfig();
+    graphqlClient = new SuiGraphQLClient({ network: sui.tier, url: sui.graphqlUrl });
   }
-
-  return { "x-api-key": apiKey };
+  return graphqlClient;
 }
 
-function createClient() {
-  assertMainnetOnly();
-  const url = typeof window === "undefined" ? TATUM_SUI_MAINNET_RPC_URL : INTERNAL_RPC_PROXY_PATH;
-
-  return new SuiJsonRpcClient({
-    network: MAINNET_NETWORK,
-    transport: new JsonRpcHTTPTransport({
-      url,
-      rpc: {
-        headers: typeof window === "undefined" ? getServerHeaders() : undefined,
-      },
-    }),
-  });
-}
-
-export function getSuiClient() {
-  if (!singletonClient) {
-    singletonClient = createClient();
-  }
-  return singletonClient;
-}
-
-export const suiClient = getSuiClient();
-
-export async function validateSuiMainnetConnection() {
-  assertMainnetOnly();
-  const checkpoint = await getSuiClient().getLatestCheckpointSequenceNumber();
-  if (typeof checkpoint !== "string" && typeof checkpoint !== "number") {
-    throw new Error("Invalid checkpoint response from Tatum Sui mainnet RPC.");
-  }
-  return checkpoint;
+/** Reads the chain identifier and latest checkpoint, to prove the configured endpoints are reachable. */
+export async function checkSuiConnection() {
+  const client = getSuiClient();
+  const [{ chainIdentifier }, gql] = await Promise.all([
+    client.core.getChainIdentifier(),
+    getSuiGraphQLClient().query({ query: "{ checkpoint { sequenceNumber } }", variables: {} }),
+  ]);
+  const checkpoint = (gql.data as { checkpoint?: { sequenceNumber?: number | string } } | undefined)?.checkpoint
+    ?.sequenceNumber;
+  return { chainIdentifier, checkpoint: checkpoint === undefined ? null : String(checkpoint) };
 }

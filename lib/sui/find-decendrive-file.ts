@@ -1,6 +1,6 @@
 import { toWalrusBlobId } from "@/lib/sui/blob-id";
-import { getSuiClient } from "@/lib/sui/client";
-import { decenDrivePackageId, type AccessEntry } from "@/lib/sui/contract";
+import { getDecendrivePackageIdsForQuery, type AccessEntry } from "@/lib/sui/contract";
+import { listOwnedObjectRows, type SuiObjectRow } from "@/lib/sui/queries";
 
 export type DecenDriveFileRef = {
   objectId: string;
@@ -37,56 +37,34 @@ export async function findDecenDriveFileForBlob(
   blobId: string,
 ): Promise<DecenDriveFileRef | null> {
   const normalizedBlob = toWalrusBlobId(blobId);
-  const client = getSuiClient();
-  let cursor: string | null | undefined = null;
-
-  for (let page = 0; page < 12; page++) {
-    const owned = await client.getOwnedObjects({
-      owner,
-      cursor,
-      options: { showContent: true, showType: true },
-      limit: 50,
-    });
-
-    for (const item of owned.data) {
-      const match = matchFileObject(item, normalizedBlob);
-      if (match) {
-        return match;
+  // Object types carry the package that first defined the struct, so try every known DecenDrive package.
+  for (const packageId of getDecendrivePackageIdsForQuery()) {
+    const type = `${packageId}::decendrive::File`;
+    let cursor: string | null = null;
+    for (let page = 0; page < 12; page++) {
+      const owned = await listOwnedObjectRows(owner, { type, cursor });
+      for (const item of owned.data) {
+        const match = matchFileObject(item, normalizedBlob);
+        if (match) {
+          return match;
+        }
       }
+      if (!owned.hasNextPage || !owned.nextCursor) {
+        break;
+      }
+      cursor = owned.nextCursor;
     }
-
-    if (!owned.hasNextPage || !owned.nextCursor) {
-      break;
-    }
-    cursor = owned.nextCursor;
   }
 
   return null;
 }
 
-function matchFileObject(item: unknown, normalizedBlob: string): DecenDriveFileRef | null {
-  const record = item as { data?: { objectId?: string; type?: string | null; content?: unknown } | null };
-  if (!record.data) {
+function matchFileObject(item: SuiObjectRow, normalizedBlob: string): DecenDriveFileRef | null {
+  if (!item.data) {
     return null;
   }
-  const objectId = record.data.objectId;
-  const type = String(record.data.type ?? "");
-  const isFileType =
-    type.includes("decendrive::File") ||
-    (decenDrivePackageId &&
-      decenDrivePackageId !== "0x0" &&
-      type.includes(`${decenDrivePackageId}::decendrive::File`));
-  if (!objectId || !isFileType) {
-    return null;
-  }
-  const content = record.data.content as Record<string, unknown> | undefined;
-  if (!content || content.dataType !== "moveObject") {
-    return null;
-  }
-  const fields = content.fields as Record<string, unknown> | undefined;
-  if (!fields) {
-    return null;
-  }
+  const { objectId } = item.data;
+  const fields = item.data.content.fields;
   const rawBlob = String(fields.blob_id ?? fields.blobId ?? "");
   if (!rawBlob || toWalrusBlobId(rawBlob) !== normalizedBlob) {
     return null;

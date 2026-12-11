@@ -1,5 +1,5 @@
-import { getSuiClient } from "@/lib/sui/client";
-import { decenDrivePackageId, getDecendrivePackageIdsForQuery } from "@/lib/sui/contract";
+import { getDecendrivePackageIdsForQuery } from "@/lib/sui/contract";
+import { listOwnedObjectRows } from "@/lib/sui/queries";
 
 export type DriveProfileRecord = {
   objectId: string;
@@ -31,32 +31,17 @@ export function isDriveProfileType(typeName: string, packageId: string) {
 }
 
 export async function findDriveProfileForOwner(owner: string): Promise<DriveProfileRecord | null> {
-  const client = getSuiClient();
-  const packageIds = getDecendrivePackageIdsForQuery();
-
-  const owned = await client.getOwnedObjects({
-    owner,
-    options: { showContent: true, showType: true },
-    limit: 50,
-  });
-
-  for (const item of owned.data) {
-    const objectId = item.data?.objectId;
-    const type = String(item.data?.type ?? "");
-    if (!objectId) {
-      continue;
-    }
-    const matches = packageIds.some((packageId) => isDriveProfileType(type, packageId));
-    if (!matches) {
-      continue;
-    }
-    const content = item.data?.content as Record<string, unknown> | undefined;
-    if (!content || content.dataType !== "moveObject") {
-      continue;
-    }
-    const parsed = parseDriveProfile(content, objectId);
-    if (parsed) {
-      return parsed;
+  // Object types carry the package that first defined the struct, so try every known DecenDrive package.
+  for (const packageId of getDecendrivePackageIdsForQuery()) {
+    const owned = await listOwnedObjectRows(owner, { type: `${packageId}::decendrive::DriveProfile`, limit: 1 });
+    for (const item of owned.data) {
+      if (!item.data) {
+        continue;
+      }
+      const parsed = parseDriveProfile(item.data.content, item.data.objectId);
+      if (parsed) {
+        return parsed;
+      }
     }
   }
 

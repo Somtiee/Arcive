@@ -3,7 +3,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { paginateSlice, parsePageParams } from "@/lib/drive/pagination";
 import { isSystemWalrusBlob } from "@/lib/drive/system-blobs";
 import { toWalrusBlobId } from "@/lib/sui/blob-id";
-import { getSuiClient } from "@/lib/sui/client";
 import { computeStorageExpiresAtMs, estimateStorageDaysLeft } from "@/lib/drive/storage-display";
 import {
   fetchWalrusEpochInfo,
@@ -15,9 +14,8 @@ import {
   META_MIME_TYPE,
 } from "@/lib/sui/file-metadata-keys";
 import { parseVecMapMetadata } from "@/lib/sui/parse-metadata";
-import { tatumSuiRpc } from "@/lib/tatum";
-
-const WALRUS_MAINNET_AGGREGATOR = "https://aggregator.walrus-mainnet.walrus.space";
+import { getDynamicFieldObjectRows, listAllOwnedObjectRows } from "@/lib/sui/queries";
+import { walrusBlobUrl } from "@/lib/sui/walrus-read";
 
 type ParsedFileRecord = {
   objectId: string;
@@ -57,60 +55,16 @@ type ParsedFileRecord = {
 // Walrus stores the original filename/mime/size as on-chain blob "attributes"
 // (a Metadata dynamic field on the Blob object). Read them so the UI shows real
 // names instead of opaque blob IDs.
-function delay(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function rpcWithRetry<T>(method: string, params: unknown[], attempts = 3): Promise<T | null> {
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    try {
-      return await tatumSuiRpc<T>(method, params);
-    } catch {
-      if (attempt < attempts - 1) {
-        await delay(400 * (attempt + 1));
-      }
-    }
-  }
-  return null;
-}
-
 async function fetchBlobAttributes(objectId: string): Promise<Record<string, string> | null> {
-  const dynamic = await rpcWithRetry<{
-    data?: Array<{ name: { type: string; value: unknown }; objectType?: string }>;
-  }>("suix_getDynamicFields", [objectId, null, 50]);
-
-  const metaField = (dynamic?.data ?? []).find((field) =>
-    String(field.objectType ?? "").toLowerCase().includes("metadata"),
-  );
-  if (!metaField) {
+  try {
+    const [field] = await getDynamicFieldObjectRows(objectId, "::metadata::Metadata");
+    const value = field?.data?.content.fields.value as Record<string, unknown> | undefined;
+    const attributes = parseVecMapMetadata(value?.metadata);
+    return Object.keys(attributes).length > 0 ? attributes : null;
+  } catch {
+    // Attributes only improve display names; the row still renders without them.
     return null;
   }
-
-  const object = await rpcWithRetry<{
-    data?: {
-      content?: {
-        fields?: {
-          value?: {
-            fields?: {
-              metadata?: { fields?: { contents?: Array<{ fields: { key: string; value: string } }> } };
-            };
-          };
-        };
-      };
-    };
-  }>("suix_getDynamicFieldObject", [objectId, { type: metaField.name.type, value: metaField.name.value }]);
-
-  const contents = object?.data?.content?.fields?.value?.fields?.metadata?.fields?.contents ?? [];
-  if (contents.length === 0) {
-    return null;
-  }
-  const attributes: Record<string, string> = {};
-  for (const entry of contents) {
-    if (entry?.fields?.key) {
-      attributes[entry.fields.key] = entry.fields.value;
-    }
-  }
-  return attributes;
 }
 
 function parseAccessList(raw: unknown) {
@@ -226,7 +180,7 @@ function parseRecord(
     size: Number.isFinite(size) ? size : 0,
     date,
     blobId,
-    walrusUrl: `${WALRUS_MAINNET_AGGREGATOR}/v1/blobs/${blobId}`,
+    walrusUrl: walrusBlobUrl(blobId),
     owner,
     isOwner: owner.toLowerCase() === currentOwnerAddress.toLowerCase(),
     canAccess,
@@ -276,69 +230,16 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    type OwnedRow = {
-      data?: {
-        objectId?: string;
-        type?: string;
-        content?: Record<string, unknown>;
-      };
-    };
-
-    const ownedData: OwnedRow[] = [];
-    let cursor: string | null | undefined = null;
-
-    const appendPage = async (rows: OwnedRow[]) => {
-      ownedData.push(...rows);
-    };
-
-    try {
-      const client = getSuiClient();
-      for (let page = 0; page < 25; page += 1) {
-        const batch = await client.getOwnedObjects({
-          owner,
-          cursor,
-          options: { showContent: true, showType: true },
-          limit: 50,
-        });
-        await appendPage(batch.data as OwnedRow[]);
-        if (!batch.hasNextPage || !batch.nextCursor) {
-          break;
-        }
-        cursor = batch.nextCursor;
-      }
-    } catch {
-      cursor = null;
-      for (let page = 0; page < 25; page += 1) {
-        type OwnedRpcPage = {
-          data?: OwnedRow[];
-          hasNextPage?: boolean;
-          nextCursor?: string | null;
-        };
-        const rpc: OwnedRpcPage =
-          (await tatumSuiRpc<OwnedRpcPage>("suix_getOwnedObjects", [
-            owner,
-            { cursor, options: { showContent: true, showType: true }, limit: 50 },
-          ])) ?? { data: [] };
-        await appendPage(rpc.data ?? []);
-        if (!rpc.hasNextPage || !rpc.nextCursor) {
-          break;
-        }
-        cursor = rpc.nextCursor;
-      }
-    }
+    const ownedData = await listAllOwnedObjectRows(owner, { maxPages: 25 });
 
     const baseFiles = ownedData
       .map((item) => {
         const objectId = item.data?.objectId;
-        const content = item.data?.content as Record<string, unknown> | undefined;
-        if (!objectId || !content || content["dataType"] !== "moveObject") {
+        const content = item.data?.content;
+        if (!objectId || !content) {
           return null;
         }
-        const contentWithType = {
-          ...content,
-          type: item.data?.type ?? content.type,
-        };
-        return parseRecord(contentWithType, objectId, owner);
+        return parseRecord(content, objectId, owner);
       })
       .filter((item): item is ParsedFileRecord => item !== null);
 

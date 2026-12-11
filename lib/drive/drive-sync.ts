@@ -17,8 +17,8 @@ import {
   DRIVE_STATE_BLOB_KEY,
   DRIVE_STATE_VERSION_KEY,
 } from "@/lib/sui/parse-metadata";
-import { deriveWalletEncryptionKey } from "@/lib/sui/wallet";
-import type { WalletEncryptionSigner } from "@/lib/sui/wallet";
+import { decryptBytesForOwner, encryptBytesForOwner } from "@/lib/sui/encryption";
+import type { WalletEncryptionSigner } from "@/lib/sui/encryption";
 import { hideBlobFromDrive } from "@/lib/drive/hidden-blobs";
 import { persistEncryptedBytesToWalrus } from "@/lib/sui/walrus";
 
@@ -78,15 +78,11 @@ async function decryptManifestBytes(
   signer: WalletEncryptionSigner,
 ): Promise<DriveStateSnapshot | null> {
   try {
-    const { keyBytes } = await deriveWalletEncryptionKey(owner, signer);
     if (bytes.length < 13) {
       return null;
     }
-    const iv = bytes.slice(0, 12);
-    const cipher = bytes.slice(12);
-    const cryptoKey = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
-    const plainBuffer = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, cryptoKey, cipher);
-    const parsed = JSON.parse(new TextDecoder().decode(new Uint8Array(plainBuffer))) as DriveStateSnapshot;
+    const plain = await decryptBytesForOwner(bytes, owner, signer);
+    const parsed = JSON.parse(new TextDecoder().decode(plain)) as DriveStateSnapshot;
     if (!parsed || typeof parsed !== "object") {
       return null;
     }
@@ -97,16 +93,7 @@ async function decryptManifestBytes(
 }
 
 async function encryptManifest(snapshot: DriveStateSnapshot, owner: string, signer: WalletEncryptionSigner) {
-  const { keyBytes } = await deriveWalletEncryptionKey(owner, signer);
-  const plain = new TextEncoder().encode(JSON.stringify(snapshot));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const cryptoKey = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt"]);
-  const cipherBuffer = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, cryptoKey, plain);
-  const cipher = new Uint8Array(cipherBuffer);
-  const payload = new Uint8Array(iv.length + cipher.length);
-  payload.set(iv, 0);
-  payload.set(cipher, iv.length);
-  return payload;
+  return encryptBytesForOwner(new TextEncoder().encode(JSON.stringify(snapshot)), owner, signer);
 }
 
 export async function fetchOwnedFilesWithMetadata(owner: string): Promise<OwnedFileWithMeta[]> {

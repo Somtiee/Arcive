@@ -1,17 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { getNetworkConfig } from "@/lib/config/networks";
+
 // Fetching the encrypted blob server-side avoids browser CORS limits and lets us
-// fail over between public mainnet aggregators when one is slow or returns 503.
+// fail over between the configured Walrus aggregators when one is slow or returns 503.
 // Larger blobs (e.g. video) require the aggregator to reconstruct from many
 // storage nodes, so we try several known-good aggregators with a generous timeout.
-const WALRUS_AGGREGATORS = [
-  "https://aggregator.walrus-mainnet.walrus.space",
-  "https://aggregator.mainnet.walrus.mirai.cloud",
-  "https://walrus.globalstake.io",
-  "https://sui-walrus-mainnet-aggregator.bwarelabs.com",
-  "https://walrus-aggregator.starduststaking.com",
-  "https://walrus-mainnet-aggregator.nodeinfra.com",
-];
+function walrusAggregators(): string[] {
+  const { walrus } = getNetworkConfig();
+  return [walrus.aggregatorUrl, ...walrus.fallbackAggregatorUrls];
+}
 
 const FETCH_TIMEOUT_MS = 45_000;
 const MAX_PASSES = 2;
@@ -44,7 +42,7 @@ export async function GET(request: NextRequest) {
   const path = `/v1/blobs/${encodeURIComponent(blobId)}`;
 
   for (let pass = 0; pass < MAX_PASSES; pass += 1) {
-    for (const base of WALRUS_AGGREGATORS) {
+    for (const base of walrusAggregators()) {
       try {
         const upstream = await fetch(`${base}${path}`, {
           cache: "no-store",

@@ -23,7 +23,7 @@ const BADGE_ICONS: Record<TrustBadgeKind, typeof Lock> = {
 };
 
 const BADGE_LABELS: Record<TrustBadgeKind, string> = {
-  encrypted: "Seal encrypted",
+  encrypted: "Encrypted",
   onchain: "On-chain rules",
   walrus: "Walrus storage",
   "local-decrypt": "Local decrypt",

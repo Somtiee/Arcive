@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { multiGetObjectsResilient } from "@/lib/sui/rpc-resilient";
+import { getObjectRows } from "@/lib/sui/queries";
 import { parseShareInvitation } from "@/lib/sui/share-invitations";
 
 export async function GET(request: NextRequest) {
@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const [response] = await multiGetObjectsResilient([invitationId], { showContent: true });
+    const [response] = await getObjectRows([invitationId]);
     const content = response?.data?.content as Record<string, unknown> | undefined;
     if (!content || content.dataType !== "moveObject") {
       return NextResponse.json({ fileObjectId: null });

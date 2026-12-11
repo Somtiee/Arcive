@@ -6,7 +6,7 @@ export const LANDING_HERO = {
   eyebrow: "Privacy-first decentralized personal cloud",
   title: "Your files on Sui & Walrus — encrypted, shared, and ruled by your wallet.",
   subtitle:
-    "DecenDrive is a wallet-native personal vault with the clarity of a modern file drive: Seal encryption before upload, Walrus decentralized storage, on-chain file records on Sui mainnet, and wallet-to-wallet sharing with per-invitation revoke and restore.",
+    "DecenDrive is a wallet-native personal vault with the clarity of a modern file drive: client-side encryption before upload, Walrus decentralized storage, on-chain file records on Sui, and wallet-to-wallet sharing with per-invitation revoke and restore.",
 } as const;
 
 export const LANDING_FEATURES = [
@@ -14,9 +14,9 @@ export const LANDING_FEATURES = [
     id: "vault",
     symbol: "◈",
     title: "Encrypt & upload",
-    headline: "Client-side Seal encryption before anything hits the network",
+    headline: "Client-side encryption before anything hits the network",
     description:
-      "Files are sealed with keys derived from your Sui wallet. Walrus stores the ciphertext; DecenDrive registers ownership and metadata on-chain. You renew storage rent on your schedule from the Storage rent tab.",
+      "Files are encrypted with keys derived from your Sui wallet. Walrus stores the ciphertext; DecenDrive registers ownership and metadata on-chain. You renew storage rent on your schedule from the Storage rent tab.",
     cta: "Start uploading",
     href: "/dashboard",
   },
@@ -43,7 +43,7 @@ export const LANDING_FEATURES = [
 ] as const;
 
 export const LANDING_WHY = [
-  "Seal encryption means the host and storage layer never see plaintext — only wallets with the wrapped key can decrypt.",
+  "Files are encrypted in your browser before upload, so the storage layer only receives ciphertext.",
   "Share invitations are Move objects delivered to the recipient's wallet; accept and decline are on-chain transactions with verifiable digests.",
   "Revoke and restore target individual invitations, so duplicate uploads and duplicate shares stay independent.",
   "Trash, display names, and drive layout sync to Sui — deleted items live in Trash for 30 days before permanent removal.",
@@ -52,10 +52,10 @@ export const LANDING_WHY = [
 ] as const;
 
 export const LANDING_STACK = [
-  { label: "Sui mainnet", detail: "File records, shares, trash, metadata" },
+  { label: "Sui", detail: "File records, shares, trash, metadata" },
   { label: "Walrus", detail: "Decentralized blob storage" },
-  { label: "Seal", detail: "Wallet-derived encryption" },
-  { label: "Tatum RPC", detail: "Resilient mainnet reads" },
+  { label: "Client-side encryption", detail: "AES-GCM in your browser" },
+  { label: "Sui gRPC & GraphQL", detail: "Official Sui endpoints" },
 ] as const;
 
 export const TRUST_PILLARS = [
@@ -67,12 +67,12 @@ export const TRUST_PILLARS = [
   {
     id: "rules",
     title: "Rules on-chain",
-    description: "Share invitations and file access rules are recorded on Sui mainnet.",
+    description: "Share invitations and file access rules are recorded on Sui.",
   },
   {
     id: "host",
     title: "Host can't read",
-    description: "Files are encrypted with Seal before Walrus storage. Only permitted wallets can decrypt.",
+    description: "Files are encrypted in your browser before Walrus storage.",
   },
 ] as const;
 
@@ -85,7 +85,7 @@ export const VIEW_TRUST_COPY: Record<
   "my-drive": {
     headline: "Your vault — encrypted before it leaves this device",
     detail:
-      "Uploads are sealed client-side, stored on Walrus, and registered on Sui. Renew expired storage rent from the Storage rent tab when needed. Filenames and trash state live on-chain.",
+      "Uploads are encrypted client-side, stored on Walrus, and registered on Sui. Renew expired storage rent from the Storage rent tab when needed. Filenames and trash state live on-chain.",
   },
   "storage-rent": {
     headline: "Renew Walrus storage rent on your schedule",
@@ -105,11 +105,11 @@ export const VIEW_TRUST_COPY: Record<
   received: {
     headline: "Incoming shares — only your wallet unwraps the key",
     detail:
-      "Preview and download decrypt in your browser. Accepting records the invitation on Sui mainnet.",
+      "Preview and download decrypt in your browser. Accepting records the invitation on Sui.",
   },
   upload: {
     headline: "Encrypt → Walrus → Register on Sui",
     detail:
-      "Seal encryption, decentralized Walrus storage, and a mainnet transaction digest you can verify. Renew expired rent anytime from the Storage rent tab.",
+      "Client-side encryption, decentralized Walrus storage, and a Sui transaction digest you can verify. Renew expired rent anytime from the Storage rent tab.",
   },
 };

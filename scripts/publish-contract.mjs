@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
-import { JsonRpcHTTPTransport, SuiJsonRpcClient } from "@mysten/sui/jsonRpc";
+import { SuiGrpcClient } from "@mysten/sui/grpc";
 import { decodeSuiPrivateKey } from "@mysten/sui/cryptography";
 import { Transaction } from "@mysten/sui/transactions";
 
@@ -55,23 +55,35 @@ function updateEnvPackageId(packageId) {
   writeFileSync(ENV_PATH, updated.endsWith("\n") ? updated : `${updated}\n`, "utf8");
 }
 
-function extractPackageId(result) {
-  const objectChanges = result.objectChanges ?? [];
-  for (const change of objectChanges) {
-    if (change.type === "published") {
-      return change.packageId;
-    }
-  }
+/** Sui gRPC (public fullnodes no longer serve JSON-RPC). These scripts target Mainnet only. */
+function createSuiClient() {
+  const baseUrl = process.env.NEXT_PUBLIC_SUI_GRPC_URL?.trim() || "https://fullnode.mainnet.sui.io:443";
+  return new SuiGrpcClient({ network: "mainnet", baseUrl });
+}
 
-  const effects = result.effects?.created ?? [];
-  for (const created of effects) {
-    const type = created.owner?.Immutable ?? created.reference?.objectType;
-    if (typeof type === "string" && type.includes("package::")) {
-      return created.reference?.objectId;
-    }
-  }
+async function getSuiBalanceMist(client, owner) {
+  const { balance } = await client.core.getBalance({ owner });
+  return BigInt(balance.balance);
+}
 
-  throw new Error("Publish succeeded but packageId was not found in transaction effects.");
+async function signAndExecute(client, signer, transaction) {
+  const result = await client.core.signAndExecuteTransaction({ signer, transaction, include: { effects: true } });
+  const executed = result.$kind === "Transaction" ? result.Transaction : result.FailedTransaction;
+  if (!executed.status.success) {
+    throw new Error(`Transaction ${executed.digest} failed: ${executed.status.error.message}`);
+  }
+  await client.core.waitForTransaction({ result });
+  return executed;
+}
+
+function extractPackageId(executed) {
+  const published = executed.effects?.changedObjects?.find(
+    (change) => change.outputState === "PackageWrite" && change.idOperation === "Created",
+  );
+  if (!published) {
+    throw new Error("Publish succeeded but packageId was not found in transaction effects.");
+  }
+  return published.objectId;
 }
 
 async function main() {
@@ -103,23 +115,12 @@ async function main() {
   );
   const { modules, dependencies } = JSON.parse(buildOutput);
 
-  const apiKey = process.env.TATUM_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error("Missing TATUM_API_KEY in .env");
-  }
+  const client = createSuiClient();
 
-  const client = new SuiJsonRpcClient({
-    network: "mainnet",
-    transport: new JsonRpcHTTPTransport({
-      url: "https://sui-mainnet.gateway.tatum.io",
-      headers: { "x-api-key": apiKey },
-    }),
-  });
-
-  const balance = await client.getBalance({ owner: sender });
-  if (BigInt(balance.totalBalance) < 200_000_000n) {
+  const balanceMist = await getSuiBalanceMist(client, sender);
+  if (balanceMist < 200_000_000n) {
     throw new Error(
-      `Deployer ${sender} needs at least 0.2 SUI for gas. Current balance: ${balance.totalBalance} MIST.`,
+      `Deployer ${sender} needs at least 0.2 SUI for gas. Current balance: ${balanceMist} MIST.`,
     );
   }
 
@@ -127,11 +128,7 @@ async function main() {
   const [upgradeCap] = tx.publish({ modules, dependencies });
   tx.transferObjects([upgradeCap], sender);
 
-  const result = await client.signAndExecuteTransaction({
-    signer: keypair,
-    transaction: tx,
-    options: { showObjectChanges: true, showEffects: true },
-  });
+  const result = await signAndExecute(client, keypair, tx);
 
   const packageId = extractPackageId(result);
   updateEnvPackageId(packageId);

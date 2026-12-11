@@ -26,7 +26,7 @@ import { WalletConnectButton } from "@/components/wallet/wallet-connect-button";
 
 const WORKFLOW = [
   { step: "01", title: "Connect wallet", body: "Your Sui address becomes your identity and encryption root." },
-  { step: "02", title: "Encrypt & upload", body: "Seal seals files locally; Walrus stores blobs; Sui registers your File record." },
+  { step: "02", title: "Encrypt & upload", body: "Files are encrypted locally; Walrus stores blobs; Sui registers your File record." },
   { step: "03", title: "Share by wallet", body: "Send on-chain ShareInvitation objects — recipients accept under Received." },
   { step: "04", title: "Control access", body: "Revoke or restore each share independently from the Shared tab." },
 ] as const;
@@ -76,7 +76,7 @@ export function HomeLanding() {
             <ArrowRight className="h-5 w-5" aria-hidden />
           </Link>
           <p className="text-center text-[11px] text-muted-foreground sm:text-xs">
-            Sui mainnet · Walrus · Seal · Wallet-native sharing
+            Sui · Walrus · Wallet-native sharing
           </p>
         </div>
       </section>

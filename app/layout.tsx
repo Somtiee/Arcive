@@ -30,7 +30,7 @@ export default function RootLayout({
           <div className="min-h-screen">
             {children}
             <footer className="border-t border-border/60 px-4 py-4 text-center text-xs text-muted-foreground">
-              Privacy-first cloud · Walrus · Seal · Tatum · Sui
+              Private storage · Programmable access · Verifiable payments
             </footer>
           </div>
         </Providers>

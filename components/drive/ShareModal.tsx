@@ -2,7 +2,8 @@
 
 
 
-import { useCurrentAccount, useSignAndExecuteTransaction, useSignPersonalMessage } from "@mysten/dapp-kit";
+import { useCurrentAccount, useSignPersonalMessage } from "@mysten/dapp-kit";
+import { useSuiTransactionExecutor } from "@/lib/sui/use-transaction-executor";
 
 import { fromBase64 } from "@mysten/bcs";
 
@@ -40,26 +41,6 @@ import { TrustBadgeRow } from "@/components/drive/trust";
 
 import type { ShareCompletedPayload } from "@/lib/drive/share-optimistic";
 import { FULL_SHARE_PERMISSION_FLAGS, wrapOwnerKeyForRecipient } from "@/lib/sui/share-crypto";
-
-
-
-function getDigestFromResult(result: unknown) {
-
-  if (result && typeof result === "object") {
-
-    const record = result as Record<string, unknown>;
-
-    if (typeof record.digest === "string") {
-
-      return record.digest;
-
-    }
-
-  }
-
-  throw new Error("Wallet did not return a transaction digest.");
-
-}
 
 
 
@@ -111,7 +92,7 @@ export function ShareModal({ open, target, onOpenChange, onShared }: ShareModalP
 
   const account = useCurrentAccount();
 
-  const { mutateAsync: signAndExecuteTransaction } = useSignAndExecuteTransaction();
+  const { executeTransaction: executeSuiTransaction } = useSuiTransactionExecutor();
 
   const { mutateAsync: signPersonalMessage } = useSignPersonalMessage();
 
@@ -510,15 +491,9 @@ export function ShareModal({ open, target, onOpenChange, onShared }: ShareModalP
 
                   executeTransaction: async (tx: Transaction) => {
 
-                    const response = await signAndExecuteTransaction({
+                    const response = await executeSuiTransaction(tx);
 
-                      transaction: tx,
-
-                      chain: "sui:mainnet",
-
-                    });
-
-                    return { digest: getDigestFromResult(response) };
+                    return { digest: response.digest };
 
                   },
 

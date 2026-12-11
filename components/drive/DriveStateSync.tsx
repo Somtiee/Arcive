@@ -5,7 +5,7 @@ import { useEffect } from "react";
 
 import { fetchOwnedFilesWithMetadata } from "@/lib/drive/drive-sync";
 import { hydrateLocalFromOwnedMetadata } from "@/lib/drive/file-onchain";
-import { clearWalletEncryptionKeyCache } from "@/lib/sui/wallet";
+import { clearWalletEncryptionKeyCache } from "@/lib/sui/encryption";
 
 /**
  * Hydrates local display metadata from on-chain owned files on wallet connect.

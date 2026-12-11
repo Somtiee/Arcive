@@ -1,41 +1,34 @@
 import { Transaction } from "@mysten/sui/transactions";
 import { isValidSuiAddress } from "@mysten/sui/utils";
 
-import { getSuiClient } from "./client";
+import { getNetworkConfig } from "@/lib/config/networks";
+
 import { appendTreasuryFee, calculateShareFeeSui } from "./fees";
+import { getObjectRow } from "./queries";
 
 const PACKAGE_ID_PLACEHOLDER = "0x0";
 const DECENDRIVE_MODULE_NAME = "decendrive";
 
-export const decenDrivePackageId =
-  process.env.NEXT_PUBLIC_DECENDRIVE_PACKAGE_ID ?? PACKAGE_ID_PLACEHOLDER;
+/** Latest ARCIVE (DecenDrive) package for new Move calls, from NEXT_PUBLIC_DECENDRIVE_PACKAGE_ID. */
+export const decenDrivePackageId = getNetworkConfig().contract.packageId || PACKAGE_ID_PLACEHOLDER;
 
-/** v1 mainnet publish — existing File objects still use this package ID in their type. */
-export const decenDriveLegacyPackageId =
-  "0x96458b85b6b653a17ccf01f2c5691824e7177be2069d299737451ab657ead362";
-
-/** Share invitations created before the latest package upgrade. */
-export const decenDriveShareLegacyPackageId =
-  "0xa7dda3a1ce40b323f45d7d349db78e661ac7918f200bebb70da82619e54a6a7f";
-
+/** All package IDs whose types existing objects and events may carry (current + legacy). */
 export function getDecendrivePackageIdsForQuery(): string[] {
   const ids = new Set<string>();
-  if (isValidSuiAddress(decenDrivePackageId) && decenDrivePackageId !== PACKAGE_ID_PLACEHOLDER) {
+  if (isPackageConfigured()) {
     ids.add(decenDrivePackageId);
   }
-  if (isValidSuiAddress(decenDriveLegacyPackageId)) {
-    ids.add(decenDriveLegacyPackageId);
-  }
-  if (isValidSuiAddress(decenDriveShareLegacyPackageId)) {
-    ids.add(decenDriveShareLegacyPackageId);
+  for (const legacyId of getNetworkConfig().contract.legacyPackageIds) {
+    if (isValidSuiAddress(legacyId)) {
+      ids.add(legacyId);
+    }
   }
   return [...ids];
 }
 
 async function resolvePackageForObject(objectId: string): Promise<string> {
-  const client = getSuiClient();
-  const response = await client.getObject({ id: objectId, options: { showType: true } });
-  const objectType = response.data?.type;
+  const { data } = await getObjectRow(objectId);
+  const objectType = data?.type;
   if (objectType?.includes("::decendrive::")) {
     const packageId = objectType.split("::")[0];
     if (isValidSuiAddress(packageId)) {
@@ -466,7 +459,7 @@ export type DriveFileView = {
 async function fetchFiles(url: string): Promise<DriveFileView[]> {
   const response = await fetch(url, { cache: "no-store" });
   if (!response.ok) {
-    throw new Error("Failed to load files from Sui mainnet.");
+    throw new Error("Failed to load files from Sui.");
   }
   const payload = (await response.json()) as { files?: DriveFileView[] };
   return payload.files ?? [];
@@ -487,14 +480,8 @@ export async function checkAccess(fileObjectId: string, accountAddress: string) 
     throw new Error("Invalid account address.");
   }
 
-  const client = getSuiClient();
-  const response = await client.getObject({
-    id: fileObjectId,
-    options: { showContent: true },
-  });
-
-  const content = response.data?.content as Record<string, unknown> | undefined;
-  const fields = (content?.fields ?? {}) as Record<string, unknown>;
+  const { data } = await getObjectRow(fileObjectId);
+  const fields = data?.content.fields ?? {};
 
   const owner = String(fields.owner ?? "");
   const accessEntries = parseAccessList(fields.access_list);

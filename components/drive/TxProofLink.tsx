@@ -2,7 +2,7 @@
 
 import { ExternalLink } from "lucide-react";
 
-import { shortenTxDigest, suiMainnetTxExplorerUrl } from "@/lib/sui/explorer";
+import { shortenTxDigest, suiTxExplorerUrl } from "@/lib/sui/explorer";
 import { cn } from "@/lib/utils";
 
 type TxProofLinkProps = {
@@ -24,7 +24,7 @@ export function TxProofLink({
 
   return (
     <a
-      href={suiMainnetTxExplorerUrl(digest)}
+      href={suiTxExplorerUrl(digest)}
       target="_blank"
       rel="noopener noreferrer"
       className={cn(

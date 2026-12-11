@@ -2,7 +2,8 @@
 
 
 
-import { useCurrentAccount, useSignAndExecuteTransaction } from "@mysten/dapp-kit";
+import { useCurrentAccount } from "@mysten/dapp-kit";
+import { useSuiTransactionExecutor } from "@/lib/sui/use-transaction-executor";
 
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -153,7 +154,7 @@ export default function DashboardPage() {
 
   const queryClient = useQueryClient();
 
-  const { mutateAsync: signAndExecuteTransaction } = useSignAndExecuteTransaction();
+  const { executeTransaction: executeSuiTransaction } = useSuiTransactionExecutor();
 
   const driveSearch = useDriveSearch();
 
@@ -354,7 +355,7 @@ export default function DashboardPage() {
 
           const tx = buildDeleteBlobTransaction(file.objectId, address);
 
-          await signAndExecuteTransaction({ transaction: tx, chain: "sui:mainnet" });
+          await executeSuiTransaction(tx);
 
           permanentRemoveFromDrive(file.blobId);
 
@@ -396,7 +397,7 @@ export default function DashboardPage() {
 
     },
 
-    [address, signAndExecuteTransaction],
+    [address, executeSuiTransaction],
 
   );
 
@@ -438,7 +439,7 @@ export default function DashboardPage() {
 
           const tx = buildDeleteBlobTransaction(file.objectId, address);
 
-          await signAndExecuteTransaction({ transaction: tx, chain: "sui:mainnet" });
+          await executeSuiTransaction(tx);
 
         } catch {
 
@@ -464,7 +465,7 @@ export default function DashboardPage() {
 
     }
 
-  }, [address, ownedQuery, reloadIndex, signAndExecuteTransaction]);
+  }, [address, ownedQuery, reloadIndex, executeSuiTransaction]);
 
 
 
@@ -771,15 +772,10 @@ export default function DashboardPage() {
   const chainExecutor = useCallback(
     () => ({
       executeTransaction: async (tx: import("@mysten/sui/transactions").Transaction) => {
-        const response = await signAndExecuteTransaction({ transaction: tx, chain: "sui:mainnet" });
-        const digest =
-          response && typeof response === "object" && "digest" in response
-            ? String((response as { digest: string }).digest)
-            : "";
-        return { digest };
+        return executeSuiTransaction(tx);
       },
     }),
-    [signAndExecuteTransaction],
+    [executeSuiTransaction],
   );
 
   const handleRenewStorage = useCallback(

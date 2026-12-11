@@ -11,7 +11,8 @@ import {
   Loader2,
   X,
 } from "lucide-react";
-import { useCurrentAccount, useSignAndExecuteTransaction } from "@mysten/dapp-kit";
+import { useCurrentAccount } from "@mysten/dapp-kit";
+import { useSuiTransactionExecutor } from "@/lib/sui/use-transaction-executor";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -172,16 +173,6 @@ function friendlyLoadError(error: unknown) {
   return "Could not refresh received files. Please try again.";
 }
 
-function getDigestFromResult(result: unknown) {
-  if (result && typeof result === "object") {
-    const record = result as Record<string, unknown>;
-    if (typeof record.digest === "string") {
-      return record.digest;
-    }
-  }
-  throw new Error("Wallet did not return a transaction digest.");
-}
-
 function invitationToFileView(invite: ShareInvitationView, account: string): OwnedFileView {
   const hasShareKey = Boolean(invite.keyWrapper?.length);
   return {
@@ -221,7 +212,7 @@ function InviteRow({
   onPreview: (p: PreviewTarget) => void;
   onRefresh: (options?: ReceivedRefreshOptions) => Promise<void>;
 }) {
-  const { mutateAsync: signAndExecuteTransaction } = useSignAndExecuteTransaction();
+  const { executeTransaction: executeSuiTransaction } = useSuiTransactionExecutor();
   const [revokedDialogOpen, setRevokedDialogOpen] = useState(false);
   const { busyBlobId, openPreview, download } = useFileActions(onPreview, {
     recipientAddress: account,
@@ -274,11 +265,8 @@ function InviteRow({
       const result = await acceptShareInvitation(
         {
           executeTransaction: async (tx) => {
-            const response = await signAndExecuteTransaction({
-              transaction: tx,
-              chain: "sui:mainnet",
-            });
-            return { digest: getDigestFromResult(response) };
+            const response = await executeSuiTransaction(tx);
+            return { digest: response.digest };
           },
         },
         invite.objectId,
@@ -307,11 +295,8 @@ function InviteRow({
       await declineShareInvitation(
         {
           executeTransaction: async (tx) => {
-            const response = await signAndExecuteTransaction({
-              transaction: tx,
-              chain: "sui:mainnet",
-            });
-            return { digest: getDigestFromResult(response) };
+            const response = await executeSuiTransaction(tx);
+            return { digest: response.digest };
           },
         },
         invite.objectId,

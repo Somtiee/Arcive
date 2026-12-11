@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import type { PreviewTarget } from "@/components/drive/PreviewModal";
 import type { OwnedFileView } from "@/components/drive/types";
 import { guessMimeFromName } from "@/lib/drive/file-metadata";
-import { decryptBlobToBytes, decryptSharedBlobToBytes } from "@/lib/sui/walrus";
+import { decryptBlobToBytes, decryptSharedBlobToBytes } from "@/lib/sui/encryption";
 
 function getSignatureBytes(result: unknown) {
   if (result && typeof result === "object") {

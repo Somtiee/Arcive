@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
-import { JsonRpcHTTPTransport, SuiJsonRpcClient } from "@mysten/sui/jsonRpc";
+import { SuiGrpcClient } from "@mysten/sui/grpc";
 import { decodeSuiPrivateKey } from "@mysten/sui/cryptography";
 import { Transaction } from "@mysten/sui/transactions";
 
@@ -69,12 +69,30 @@ function updatePublishedPackageId(packageId) {
   writeFileSync(PUBLISHED_PATH, updated.endsWith("\n") ? updated : `${updated}\n`, "utf8");
 }
 
-async function resolveCurrentPackageId(client, upgradeCap) {
-  const capObject = await client.getObject({
-    id: upgradeCap,
-    options: { showContent: true },
-  });
-  const packageId = capObject.data?.content?.fields?.package;
+/** Sui gRPC (public fullnodes no longer serve JSON-RPC). These scripts target Mainnet only. */
+function createSuiClient() {
+  const baseUrl = process.env.NEXT_PUBLIC_SUI_GRPC_URL?.trim() || "https://fullnode.mainnet.sui.io:443";
+  return new SuiGrpcClient({ network: "mainnet", baseUrl });
+}
+
+async function getSuiBalanceMist(client, owner) {
+  const { balance } = await client.core.getBalance({ owner });
+  return BigInt(balance.balance);
+}
+
+async function signAndExecute(client, signer, transaction) {
+  const result = await client.core.signAndExecuteTransaction({ signer, transaction, include: { effects: true } });
+  const executed = result.$kind === "Transaction" ? result.Transaction : result.FailedTransaction;
+  if (!executed.status.success) {
+    throw new Error(`Transaction ${executed.digest} failed: ${executed.status.error.message}`);
+  }
+  await client.core.waitForTransaction({ result });
+  return executed;
+}
+
+async function readUpgradeCapPackage(client, upgradeCap) {
+  const { object } = await client.core.getObject({ objectId: upgradeCap, include: { json: true } });
+  const packageId = object.json?.package;
   if (typeof packageId !== "string" || !packageId.startsWith("0x")) {
     throw new Error("UpgradeCap.package is not readable on-chain.");
   }
@@ -98,30 +116,17 @@ async function main() {
   }
   const digestBytes = Uint8Array.from(digest);
 
-  const apiKey = process.env.TATUM_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error("Missing TATUM_API_KEY");
-  }
+  const client = createSuiClient();
 
-  // Tatum is used for app reads; package upgrade uses the public fullnode because
-  // signAndExecute requires suix_getLatestSuiSystemState (not on Tatum gateway).
-  const client = new SuiJsonRpcClient({
-    network: "mainnet",
-    transport: new JsonRpcHTTPTransport({
-      url: "https://fullnode.mainnet.sui.io:443",
-    }),
-  });
-
-  const balance = await client.getBalance({ owner: sender });
-  const mist = BigInt(balance.totalBalance);
+  const mist = await getSuiBalanceMist(client, sender);
   const minMist = 25_000_000n;
   if (mist < minMist) {
     throw new Error(
-      `Deployer ${sender} needs ~0.03 SUI for a package upgrade. Balance: ${balance.totalBalance} MIST (~${(Number(mist) / 1e9).toFixed(4)} SUI). Send SUI to the deployer wallet, then rerun npm run upgrade:contract.`,
+      `Deployer ${sender} needs ~0.03 SUI for a package upgrade. Balance: ${mist} MIST (~${(Number(mist) / 1e9).toFixed(4)} SUI). Send SUI to the deployer wallet, then rerun npm run upgrade:contract.`,
     );
   }
 
-  const packageId = await resolveCurrentPackageId(client, upgradeCap);
+  const packageId = await readUpgradeCapPackage(client, upgradeCap);
   if (publishedAt && publishedAt !== packageId) {
     console.log(`Using on-chain package ${packageId} (Published.toml had ${publishedAt}).`);
   }
@@ -146,20 +151,8 @@ async function main() {
     arguments: [cap, receipt],
   });
 
-  const result = await client.signAndExecuteTransaction({
-    signer: keypair,
-    transaction: tx,
-    options: { showEffects: true, showObjectChanges: true },
-  });
-
-  const capObject = await client.getObject({
-    id: upgradeCap,
-    options: { showContent: true },
-  });
-  const latestPackageId = capObject.data?.content?.fields?.package;
-  if (typeof latestPackageId !== "string" || !latestPackageId.startsWith("0x")) {
-    throw new Error("Upgrade succeeded but UpgradeCap.package was not readable.");
-  }
+  const result = await signAndExecute(client, keypair, tx);
+  const latestPackageId = await readUpgradeCapPackage(client, upgradeCap);
 
   updateEnvPackageId(latestPackageId);
   updatePublishedPackageId(latestPackageId);

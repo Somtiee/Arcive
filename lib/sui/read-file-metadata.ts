@@ -12,7 +12,7 @@ import {
 } from "@/lib/sui/file-metadata-keys";
 import { findDecenDriveFileForBlob } from "@/lib/sui/find-decendrive-file";
 import { parseVecMapMetadata } from "@/lib/sui/parse-metadata";
-import { multiGetObjectsResilient } from "@/lib/sui/rpc-resilient";
+import { getObjectRows } from "@/lib/sui/queries";
 
 export type LiveShareAccess = {
   canView: boolean;
@@ -93,7 +93,7 @@ export async function readLiveShareAccessFromFileObject(
   recipient?: string,
 ): Promise<LiveShareAccess | null> {
   try {
-    const [response] = await multiGetObjectsResilient([fileObjectId], { showContent: true });
+    const [response] = await getObjectRows([fileObjectId]);
     return parseLiveShareAccessFromContent(
       response?.data?.content as Record<string, unknown> | undefined,
       recipient,
@@ -114,7 +114,7 @@ export async function readLiveShareAccessBatch(
   }
 
   try {
-    const responses = await multiGetObjectsResilient(uniqueIds, { showContent: true });
+    const responses = await getObjectRows(uniqueIds);
     for (const response of responses) {
       const objectId = response?.data?.objectId;
       if (!objectId) {

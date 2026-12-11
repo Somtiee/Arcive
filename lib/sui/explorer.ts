@@ -1,18 +1,21 @@
-/** Sui mainnet block explorer links for on-chain proof. */
-const SUI_MAINNET_EXPLORER_TX = "https://suiscan.xyz/mainnet/tx";
-const SUI_MAINNET_EXPLORER_OBJECT = "https://suiscan.xyz/mainnet/object";
-const SUI_MAINNET_EXPLORER_ACCOUNT = "https://suiscan.xyz/mainnet/account";
+import { getNetworkConfig } from "@/lib/config/networks";
 
-export function suiMainnetTxExplorerUrl(digest: string) {
-  return `${SUI_MAINNET_EXPLORER_TX}/${digest}`;
+/** Sui explorer links for on-chain proof, on the configured Sui network. */
+
+function explorerBase() {
+  return getNetworkConfig().sui.explorerUrl;
 }
 
-export function suiMainnetObjectExplorerUrl(objectId: string) {
-  return `${SUI_MAINNET_EXPLORER_OBJECT}/${objectId}`;
+export function suiTxExplorerUrl(digest: string) {
+  return `${explorerBase()}/tx/${digest}`;
 }
 
-export function suiMainnetAccountExplorerUrl(address: string) {
-  return `${SUI_MAINNET_EXPLORER_ACCOUNT}/${address}`;
+export function suiObjectExplorerUrl(objectId: string) {
+  return `${explorerBase()}/object/${objectId}`;
+}
+
+export function suiAccountExplorerUrl(address: string) {
+  return `${explorerBase()}/account/${address}`;
 }
 
 export function shortenTxDigest(digest: string, head = 8, tail = 6) {
