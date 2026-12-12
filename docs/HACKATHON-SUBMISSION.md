@@ -60,9 +60,13 @@ alternatives.
     (listing #0, purchase #0, block 76804346)
   - Smoke buyer: `0xD01FDF30782457E18877E01b0B06DF4F80C3f7aC`
   - Seller / owner: `0xAdF0e91930C6dd4B3CB1B67701FC0e1961D24614`
-- **Morse entry id:** **`[YOU]`** take from a fresh upload in the demo recording; do not reuse
-  a stale fixture
-- **Walrus blob id:** **`[YOU]`** take from the same upload
+- **ArciveMarketplace (Arc Mainnet, chain 5042):** `0xd62AC61231B0237F46A942fB6d16F56eA66394C9`
+  - Listing #0: 0.1 USDC, public file. Purchase #0: Arc tx
+    `0xe3dacd7015aded8dbe90f5773b44fa345703ffbae67a67360bc4456d74d2db5d` (block 36025256),
+    0.1 USDC settled to the seller.
+- **Walrus blob id (Mainnet):** `N_mJirZkCxmozyTO47cH51Duf3aW1fv6vmGdL0ibIng`
+- **Morse entry id (Sui Mainnet):** `0x99099f6d808338c2692e35a40161c6f7833a27e2a0093aa6e1ce86f9befca521`,
+  uploaded in Sui tx `AbEhdxrGJ63UWdd1Qb1N6YWKXVW7uYp1aT47f1yLyy1Q`
 
 The Morse and Walrus ids change per upload, by design. The submission form wants a real,
 current one — do the demo upload first, then paste the ids it shows in the file details.
@@ -128,10 +132,10 @@ Before clicking submit:
 - [ ] Project name: ARCIVE
 - [ ] Repository URL: <https://github.com/Somtiee/Arcive>
 - [x] Live app URL: <https://arcivev1.vercel.app/>
-- [ ] Demo video URL (YouTube/Vimeo/Loom): **`[YOU]`**
+- [ ] Demo video URL (YouTube/Vimeo/Loom): **`[YOU]`** upload the 1:46 cut (see `docs/DEMO-VIDEO-REPORT.md`)
 - [ ] Project description: paste section 3 (keep within the character limit)
 - [ ] Arc wallet address: **`[YOU]`**
-- [ ] Morse entry id or Walrus blob id: **`[YOU]`** from your real demo upload
+- [x] Walrus blob id: `N_mJirZkCxmozyTO47cH51Duf3aW1fv6vmGdL0ibIng` (Mainnet)
 - [ ] Contact email: **`[YOU]`**
 
 Do not submit until the demo URL is live and plays and the live Vercel URL loads for you
