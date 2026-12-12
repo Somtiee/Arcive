@@ -18,3 +18,7 @@ contracts/ephemeral.pub
 # Any local env file, and throwaway test-wallet keys for npm run test:testnet
 .env*.local
 *wallets*.json
+
+# Local-only demo / release scratch areas: Chrome profiles, test keys, local tooling
+.demo-keys/
+release-assets/

@@ -11,6 +11,7 @@ import { Toaster } from "sonner";
 import { WagmiProvider } from "wagmi";
 
 import { ArcProfileBinding } from "@/components/account/arc-profile-binding";
+import { ArcAutoSwitch } from "@/components/wallet/arc-auto-switch";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import { getWagmiConfig } from "@/lib/arc/wagmi";
 import { getNetworkConfig } from "@/lib/config/networks";
@@ -45,6 +46,7 @@ export function Providers({ children }: { children: ReactNode }) {
             <WalletProvider autoConnect={false}>
               <TooltipProvider delayDuration={200} skipDelayDuration={100}>
                 <ArcProfileBinding />
+                <ArcAutoSwitch />
                 {children}
               </TooltipProvider>
             </WalletProvider>
