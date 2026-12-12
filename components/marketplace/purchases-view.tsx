@@ -1,6 +1,7 @@
 "use client";
 
-import { Download, Loader2 } from "lucide-react";
+import { Download, Loader2, ShieldCheck } from "lucide-react";
+import Link from "next/link";
 import * as React from "react";
 import { toast } from "sonner";
 import { useAccount } from "wagmi";
@@ -10,22 +11,26 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { SettlementStatusBadge } from "@/components/payments/listing-status-badge";
+import { findPurchasedFileAccess } from "@/lib/arc/access-check";
 import { buildClaimShareUrl, encodeSignedClaim } from "@/lib/arc/access-claim";
+import { verifyPurchaseOnChain } from "@/lib/arc/marketplace";
 import { formatUsdcDisplay } from "@/lib/arc/payments";
 import { arcTxExplorerUrl } from "@/lib/arc/transactions";
 import {
   BUYER_DOWNLOADABLE_STATES,
+  transitionPurchase,
   usePurchases,
   stateLabel,
   type PurchaseRecord,
 } from "@/lib/arc/purchase-store";
 import { useSignAccessClaim } from "@/lib/arc/use-access-claim";
+import { useStorageEngine } from "@/lib/storage/use-storage-engine";
 import { shortenAddress } from "@/lib/utils";
 
 /**
- * Buyer dashboard: paid purchases and their cross-chain state.
- * Downloads are kicked off through the existing file-open flow in the My Files view (the buyer's
- * local file index gains a share-link entry after the seller authorises them on Morse).
+ * Buyer dashboard: paid purchases and their cross-chain state. "Access granted" is only set after
+ * the buyer's Sui address is read back from the purchased file's Morse recipients, where the file
+ * is identified by the listing's on-chain commitment.
  */
 export function PurchasesView() {
   const { address: arcAddress } = useAccount();
@@ -77,7 +82,37 @@ function isTerminal(p: PurchaseRecord): boolean {
 
 function PurchaseRow({ purchase }: { purchase: PurchaseRecord }) {
   const signClaim = useSignAccessClaim();
+  const engine = useStorageEngine();
+  const { address: arcAddress } = useAccount();
   const [signing, setSigning] = React.useState(false);
+  const [checking, setChecking] = React.useState(false);
+
+  async function checkAccess() {
+    if (!arcAddress || !purchase.arcTxHash || !purchase.buyerSuiAddress) {
+      toast.error("This purchase has no verified Arc transaction or Sui recipient.");
+      return;
+    }
+    try {
+      setChecking(true);
+      const verified = await verifyPurchaseOnChain(purchase.arcTxHash);
+      const adapter = await engine.createAdapter();
+      const found = await findPurchasedFileAccess(adapter, {
+        morseEntry: verified.purchase.morseEntry,
+        buyerSui: purchase.buyerSuiAddress,
+        knownMorseFileId: purchase.morseFileId,
+      });
+      if (!found) {
+        toast.message("Not granted yet: your Sui address is not a recipient of the purchased file on Sui.");
+        return;
+      }
+      transitionPurchase("buyer", arcAddress, purchase.key, "access_granted", { morseFileId: found.morseFileId }, "Recipient membership confirmed on Sui.");
+      toast.success("Access confirmed on Sui. You can download and decrypt the file.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not check access.");
+    } finally {
+      setChecking(false);
+    }
+  }
 
   async function regenerateClaim() {
     if (!purchase.purchaseId || !purchase.arcTxHash) {
@@ -94,7 +129,8 @@ function PurchaseRow({ purchase }: { purchase: PurchaseRecord }) {
       const encoded = encodeSignedClaim(signed);
       const url = buildClaimShareUrl(window.location.origin, encoded);
       await navigator.clipboard.writeText(url).catch(() => undefined);
-      toast.success("New access claim copied — resend to the seller.");
+      if (arcAddress) transitionPurchase("buyer", arcAddress, purchase.key, "access_pending", undefined, "Signed access claim ready for seller.");
+      toast.success("Access claim copied. Send it to the seller.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not sign claim.");
     } finally {
@@ -145,20 +181,21 @@ function PurchaseRow({ purchase }: { purchase: PurchaseRecord }) {
         {purchase.state === "payment_confirmed" || purchase.state === "access_pending" ? (
           <Button size="sm" onClick={regenerateClaim} disabled={signing}>
             {signing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            Resend access claim to seller
+            {purchase.state === "access_pending" ? "Re-sign access claim" : "Sign access claim"}
+          </Button>
+        ) : null}
+        {purchase.state === "payment_confirmed" || purchase.state === "access_pending" || purchase.state === "authorization_failed" ? (
+          <Button size="sm" variant="outline" onClick={checkAccess} disabled={checking}>
+            {checking ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Check access on Sui
           </Button>
         ) : null}
         {canDownload && purchase.morseFileId ? (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              const url = `/dashboard?view=shared&file=${encodeURIComponent(purchase.morseFileId ?? "")}`;
-              window.location.href = url;
-            }}
-          >
-            <Download className="h-4 w-4" />
-            Download in Shared with me
+          <Button size="sm" variant="outline" asChild>
+            <Link href={`/dashboard?view=shared&file=${encodeURIComponent(purchase.morseFileId)}`}>
+              <Download className="h-4 w-4" />
+              Download in Shared with me
+            </Link>
           </Button>
         ) : null}
       </div>

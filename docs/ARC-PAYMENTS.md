@@ -115,14 +115,29 @@ other confidential metadata. Clients must pre-hash anything that could be revers
 | --- | --- |
 | `lib/config/networks.ts` | Per-tier Arc config including USDC decimals and marketplace address. |
 | `lib/arc/abi.ts` | Marketplace ABI, hand-authored from the Solidity source. |
-| `lib/arc/marketplace.ts` | Public-client reads, write-tx preparation, receipt decoding. |
+| `lib/arc/marketplace.ts` | Public-client reads, write-tx preparation, receipt decoding, and `verifyPurchaseOnChain` (the one check every purchase claim goes through). |
 | `lib/arc/payments.ts` | USDC amount parsing / formatting against 18 decimals. |
 | `lib/arc/transactions.ts` | `waitForArcReceipt`, explorer URLs, viem error classification. |
 | `lib/arc/use-marketplace.ts` | React hooks: `useListing`, `useCreateListing`, `usePurchaseListing`, histories. |
-| `components/payments/*` | `UsdcPriceInput`, `CreateListingForm`, `PurchaseSummary`, `PurchaseFlow`, settlement badges. |
+| `components/payments/*` | `UsdcPriceInput`, `PurchaseSummary`, settlement badges. (`CreateListingForm` and `PurchaseFlow` were unused and removed in Phase 08; the marketplace dialogs replace them.) |
 
 UI components resolve the marketplace address through `getMarketplaceAddress()`; no address is
 baked into a component.
+
+### Verifying a purchase
+
+A transaction hash or an event is never trusted on its own. `verifyPurchaseOnChain(txHash)`:
+
+1. fetches the receipt and requires `status === "success"`;
+2. requires the transaction to have called the configured marketplace;
+3. decodes `PurchaseCompleted` only from logs **emitted by the marketplace**, and requires exactly one;
+4. reads `getPurchase(purchaseId)` from the contract and requires it to match the event (listing,
+   buyer, seller, price, fee, `morseEntry`, `contentDigest`).
+
+Any failure throws a `PurchaseVerificationError` with a code (`reverted`, `wrong_contract`,
+`no_event`, `ambiguous_event`, `not_in_contract`, `event_mismatch`). The buyer's purchase flow, the
+seller's claim import and authorization, the buyer's access check and the Verification Centre all
+use it. Listing updates and deactivations check the receipt status before reporting success.
 
 ## Deployment procedure
 
@@ -159,12 +174,16 @@ afterwards. **Do not run this without explicit user authorisation for a specific
 
 ```powershell
 cd contracts-evm
-forge test -vv            # 32 tests, including fuzz and invariants
+forge test -vv            # 45 tests: unit, adversarial, fuzz and invariants
 forge build               # keep warnings clean
 
 cd ..
 npm run typecheck
 npm run lint
+npm test                  # includes purchase-verification and access-claim tests
+
+# Read-only check of the verifier against real Arc Testnet purchases (no keys, no transactions)
+npx tsx scripts/verify-arc-purchase.ts
 ```
 
 The Foundry suite covers:
@@ -173,7 +192,9 @@ The Foundry suite covers:
 - Correct and incorrect payment amounts, inactive listings, self-purchase, pause.
 - Repeated purchases by the same buyer, multiple buyers and sellers.
 - Protocol-fee accounting and residual-balance checks (fuzz).
-- Reentrancy via a malicious seller contract.
+- Reentrancy via a malicious seller contract and a malicious fee recipient.
+- Sellers and fee recipients that reject payment, forged events from another contract,
+  owner-only pause, two-step ownership and history paging (`ArciveMarketplace.adversarial.t.sol`).
 - Invariant: contract balance is 0 after any sequence of handler actions (64 runs × 32 depth).
 
 ## Remaining limitations
@@ -183,7 +204,8 @@ The Foundry suite covers:
   seller or ARCIVE support; this is a known Phase 05 limitation.
 - No on-chain content verification: the contract stores a digest only. The application is
   responsible for linking it to a real Walrus blob.
-- Ownership is a plain `Ownable2Step`; there is no multisig requirement. Deployer should transfer
-  ownership to a secure address after Testnet validation.
+- Ownership is a plain `Ownable2Step`; there is no multisig requirement. Before Mainnet, ownership
+  should move to a multisig, ideally with a timelock on fee changes (CS-1 in `CONTRACT-SECURITY.md`).
+- A fee recipient that rejects native USDC blocks all purchases until the owner changes it (CS-2).
 - The ERC-20 view at `0x36…00` is intentionally not used. Any future integration that needs an
   ERC-20 interface must add it in a separate module and document the 18-vs-6-decimal boundary.

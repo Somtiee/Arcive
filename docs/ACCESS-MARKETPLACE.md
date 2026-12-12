@@ -13,15 +13,18 @@ Buy flow in Marketplace view     ─► purchase(listingId)           ─►   P
    │                                   │
    │                                   └── Arc tx settles USDC to seller
    │
-   Sign AccessClaim with Sui wallet  (binds buyerSui ↔ purchaseId)
+   Sign AccessClaim with the Sui wallet AND the paying Arc wallet
    │
-   Share URL / claim code  ────────────────────────────────────────►   Sales view: paste claim
+   Share link (#claim=…)  ─────────────────────────────────────────►   Sales view: claim imported
                                                                          │
-                                                                 Verify Arc event + Sui signature
+                                                      Re-read purchase from the marketplace contract,
+                                                      check both signatures and every id in the claim
                                                                          │
-                                                                     Morse.addRecipient(morseFile, buyerSui)
+                                                      Morse.addRecipient(file matching morseEntry, buyerSui)
                                                                          │
-Buyer: Shared with me → decrypt via existing Seal flow ◄─────── Sui tx digest recorded
+                                                      Read the member list back before "access granted"
+                                                                         │
+Buyer: "Check access on Sui" → Shared with me → Seal decrypts ◄──────────┘
 ```
 
 ### What is on-chain
@@ -40,8 +43,11 @@ Buyer: Shared with me → decrypt via existing Seal flow ◄──────�
 - **Purchase state** (`lib/arc/purchase-store.ts`): tracks the cross-chain state machine so a
   refresh doesn't fire a duplicate Morse write, and the UI can distinguish "paid, waiting for
   seller" from "fully granted".
-- **AccessClaim** (`lib/arc/access-claim.ts`): a short, Sui-wallet-signed statement binding a
-  purchase to a specific buyer Sui address. The seller verifies it before granting access.
+- **AccessClaim** (`lib/arc/access-claim.ts`): a short statement naming a purchase and the Sui
+  address that should receive access, signed by **both** the paying Arc wallet (EIP-191) and that
+  Sui wallet. The seller verifies it before granting access. Both signatures are needed: a Sui
+  signature alone would let anyone who knows a buyer's public Arc address claim that buyer's
+  purchase for their own Sui wallet.
 
 ## State machine
 
@@ -82,12 +88,13 @@ explicit at every step. Specifically:
 
 ## Access claim format
 
-Signed as a human-readable Sui personal message:
+Version 2. The same human-readable text is signed by the Sui wallet (personal message) and by the
+Arc buyer (EIP-191 `personal_sign`). Version 1 claims, which had only a Sui signature, are refused.
 
 ```
 ARCIVE — access claim
 
-Version: 1
+Version: 2
 Network: testnet
 Arc chain id: 5042002
 Marketplace: 0x6e4db190dc257fef579c7a943224b3a6b8f85e39
@@ -99,23 +106,47 @@ Sui recipient: 0x00…01
 Nonce: <16 random bytes hex>
 Issued at: 2026-12-11T18:00:00.000Z
 
-Signing proves this Sui address belongs to the Arc buyer above. No transaction will be submitted.
+The Arc buyer and the Sui recipient both sign this message: the buyer asks for access to go to
+the Sui address above, and its owner agrees. No transaction will be submitted.
 ```
 
-The signed envelope is encoded as URL-safe base64 and travels in `?claim=...` of the seller's
-`/dashboard?view=sales` URL. The seller's client:
+The signed envelope is URL-safe base64 in the **fragment** of the seller's link
+(`/dashboard?view=sales#claim=…`). Fragments are not sent to servers, so the Arc-to-Sui wallet link
+does not reach server logs. The dashboard reads it once and removes it from the address bar.
 
-1. `decodeSignedClaim` validates shape.
-2. `waitForArcReceipt(arcTxHash)` fetches the tx and decodes `PurchaseCompleted`.
-3. `verifySignedClaim` checks the Sui signature AND that the on-chain event matches the claimed
-   purchase id, buyer and seller.
-4. Only then does the seller UI enable the "Authorise buyer on Morse" button.
+The seller's client (`verifyAccessClaimFromString`):
+
+1. `decodeSignedClaim` validates the shape and refuses any version other than 2.
+2. `verifyPurchaseOnChain(arcTxHash)` requires a successful receipt, a call to the configured
+   marketplace, exactly one `PurchaseCompleted` **emitted by the marketplace**, and agreement with
+   the contract's own `getPurchase()` record.
+3. The purchase's seller must be the connected seller.
+4. `verifySignedClaim` checks network, chain, marketplace, purchase id, **listing id** and buyer
+   against that record, the 24-hour expiry, the Sui signature, and the Arc signature (via
+   `verifyMessage` on the Arc RPC, which also supports smart-contract wallets).
+5. "Authorize buyer" re-verifies the purchase, authorizes only the Morse file whose id hashes to
+   the listing's `morseEntry`, and marks access granted only after reading the buyer back from the
+   file's on-chain member list. If the buyer is already a member it records that instead of
+   sending a second transaction.
+
+A purchase record never moves backwards: re-importing a claim for a purchase that already has
+access granted leaves it granted (`canTransition` in `purchase-store.ts`).
 
 ## Testing
 
-Run `npm test`: 87 unit tests pass, including coverage of the access-claim shape and the
-purchase-store state machine. Contract-level coverage is in `contracts-evm/` (Foundry: 32 tests,
-fuzz + invariant).
+`npm test` covers this with real keys, not mocked verification results:
+
+- `tests/unit/access-claim.test.ts`: real Ed25519 Sui signatures and real secp256k1 Arc signatures.
+  Includes the attacks above (attacker's Sui key with the victim's Arc address, replaying the
+  buyer's Arc signature with another Sui address, a cheap purchase claiming an expensive listing).
+- `tests/unit/purchase-verification.test.ts`: real ABI-encoded logs through the real decoder:
+  reverted transaction, wrong contract, forged event from another emitter, duplicate events,
+  purchase missing from the contract, storage disagreeing with the event.
+- `tests/unit/purchase-store.test.ts`: no regression from access granted, illegal transitions refused.
+
+Contract coverage is in `contracts-evm/` (Foundry: 45 tests, including adversarial, fuzz and
+invariant tests). `npx tsx scripts/verify-arc-purchase.ts` runs the verifier read-only against
+real Arc Testnet purchases.
 
 ### End-to-end integration
 
@@ -123,9 +154,10 @@ A full end-to-end flow with the live Testnet contract is documented in `docs/ARC
 The Phase 06 overlay adds these manual steps once `Morse.addRecipient` has run successfully:
 
 1. Seller: upload an encrypted file → Create access listing.
-2. Buyer: open Access Marketplace → purchase → sign access claim → copy URL.
-3. Seller: open `?view=sales&claim=<URL>` → claim auto-imports → Authorise buyer on Morse.
-4. Buyer: Shared with me → open the file → Seal releases the key.
+2. Buyer: open Access Marketplace → purchase → sign the access claim with the Sui wallet, then
+   with the Arc wallet → copy the link.
+3. Seller: open the link → claim auto-imports → Authorize buyer.
+4. Buyer: My purchases → Check access on Sui → Shared with me → open the file → Seal releases the key.
 5. Negative: an unauthorised Sui wallet opens the same file → Seal refuses.
 
 Steps 4 and 5 use the pre-existing download flow (`lib/storage/morse-adapter.ts`) and verify what
@@ -136,9 +168,11 @@ the brief requires: an unauthorised Sui wallet is rejected because it is not in 
 
 - **No global index.** Listings are discovered via `eth_getLogs` over a bounded block window
   (`lib/arc/listing-discovery.ts`). Scaling this requires a dedicated indexer.
-- **Metadata locality.** Seller-authored metadata lives in the seller's browser. A buyer on a
-  different device sees a bare `Listing #N` with the on-chain price until the seller publishes to
-  a shared index.
+- **Metadata locality.** Seller-authored metadata (title, description, category) lives in the
+  seller's browser. Any other browser, including every buyer's, sees a bare `Listing #N` with the
+  on-chain price. The purchase and access flow still works across devices: the seller authorizes
+  from their own browser, and the buyer finds the file by its on-chain commitment. Listing titles
+  for buyers need a shared, seller-signed metadata channel, which is not built.
 - **No refunds on chain.** The marketplace contract has no refund method. Refunds are an
   off-chain, seller-driven step and are not accounted for in the smart contract.
 - **Mainnet paid private listings disabled.** See capability gating above. Public Mainnet files

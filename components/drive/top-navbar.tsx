@@ -31,7 +31,7 @@ export function TopNavbar({
     <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-5">
       <MobileDriveNav currentView={currentView} onViewChange={onViewChange} />
 
-      <Link href="/" className="flex items-center gap-2 lg:hidden" aria-label="ARCIVE home">
+      <Link href="/" className="flex min-h-10 items-center gap-2 lg:hidden" aria-label="ARCIVE home">
         <ArciveLogomark size={22} />
         <span className="text-sm font-semibold tracking-[0.18em]">ARCIVE</span>
       </Link>
@@ -75,7 +75,7 @@ export function TopNavbar({
 function Breadcrumbs({ currentView }: { currentView: DriveView }) {
   return (
     <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1 text-sm text-muted-foreground lg:flex">
-      <Link href="/" className="transition-colors hover:text-foreground">
+      <Link href="/" className="inline-flex min-h-8 items-center transition-colors hover:text-foreground">
         ARCIVE
       </Link>
       <ChevronRight className="h-3.5 w-3.5 shrink-0" />

@@ -294,7 +294,7 @@ function Bento() {
                   <div className="truncate font-medium">Launch keynote.key</div>
                   <div className="truncate font-mono text-xs text-primary-foreground/70">to 0x8f2c…a91e</div>
                 </div>
-                <span className="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-semibold text-primary">
+                <span className="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-semibold text-[hsl(243_70%_45%)]">
                   Recipient added
                 </span>
               </div>

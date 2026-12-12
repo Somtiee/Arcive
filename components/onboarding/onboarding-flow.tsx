@@ -106,7 +106,7 @@ export function OnboardingFlow() {
   const stepIndex = STEP_ORDER.indexOf(step);
 
   return (
-    <div className="relative min-h-screen bg-background text-foreground">
+    <div className="relative min-h-screen overflow-x-clip bg-background text-foreground">
       <div aria-hidden className="arc-mesh pointer-events-none absolute inset-x-0 top-0 h-[520px]" />
       <div
         aria-hidden
@@ -118,7 +118,7 @@ export function OnboardingFlow() {
           <ArciveLogomark size={28} />
           <ArciveWordmark size={16} />
         </Link>
-        <Link href="/dashboard" className="text-xs text-muted-foreground hover:text-foreground">
+        <Link href="/dashboard" className="inline-flex min-h-9 items-center px-2 text-xs text-muted-foreground hover:text-foreground">
           Skip for now
         </Link>
       </header>

@@ -16,12 +16,15 @@ import {
   ListingStatusBadge,
   SettlementStatusBadge,
 } from "@/components/payments/listing-status-badge";
+import { extractClaimFromText } from "@/lib/arc/access-claim";
 import { verifyAccessClaimFromString, decodeSignedClaim } from "@/lib/arc/use-access-claim";
 import {
   discoverRecentListings,
   type DiscoveredListing,
 } from "@/lib/arc/listing-discovery";
-import { useListingMetadataList } from "@/lib/arc/listing-metadata";
+import { getListingMetadata, useListingMetadataList } from "@/lib/arc/listing-metadata";
+import { isRecipientOnChain, matchesListingCommitment } from "@/lib/arc/access-check";
+import { verifyPurchaseOnChain } from "@/lib/arc/marketplace";
 import { formatUsdcDisplay } from "@/lib/arc/payments";
 import {
   buildPurchaseKey,
@@ -38,7 +41,7 @@ import { shortenAddress } from "@/lib/utils";
 
 /**
  * Seller dashboard: My listings, Pending authorisations, Completed sales.
- * Claim import URL: /dashboard?view=sales&claim=<encoded>
+ * Claim import URL: /dashboard?view=sales#claim=<encoded> (fragment: never sent to a server)
  */
 export function SalesView({ pendingClaim }: { pendingClaim?: string | null }) {
   const { address: arcAddress } = useAccount();
@@ -173,21 +176,36 @@ function PendingAuthorizationRow({ purchase }: { purchase: PurchaseRecord }) {
       toast.error("No Morse file id on this purchase. Link the file via your listing metadata first.");
       return;
     }
-    if (!purchase.buyerSuiAddress) {
+    if (!purchase.buyerSuiAddress || !purchase.arcTxHash) {
       toast.error("No verified Sui recipient on this purchase.");
       return;
     }
     try {
       setWorking(true);
-      transitionPurchase("seller", arcAddress, purchase.key, "authorization_submitted");
+      // Re-verify the payment and the file binding right before granting: local state is not proof.
+      const verified = await verifyPurchaseOnChain(purchase.arcTxHash);
+      if (verified.purchase.seller.toLowerCase() !== arcAddress.toLowerCase()) {
+        throw new Error("This purchase belongs to a different seller.");
+      }
+      if (!matchesListingCommitment(purchase.morseFileId, verified.purchase.morseEntry)) {
+        throw new Error("This file is not the one the buyer paid for (Morse commitment mismatch).");
+      }
       const adapter = await engine.createAdapter();
+      if (await isRecipientOnChain(adapter, purchase.morseFileId, purchase.buyerSuiAddress)) {
+        transitionPurchase("seller", arcAddress, purchase.key, "access_granted", undefined, "Buyer was already a Morse recipient (checked on Sui).");
+        toast.success("Buyer already has access. No new transaction was needed.");
+        return;
+      }
+      transitionPurchase("seller", arcAddress, purchase.key, "authorization_submitted");
       const result = await adapter.addRecipient(purchase.morseFileId, purchase.buyerSuiAddress);
-      // Morse SDK returns an execution result including digest
       const digest = (result as unknown as { digest?: string })?.digest ?? null;
+      if (!(await isRecipientOnChain(adapter, purchase.morseFileId, purchase.buyerSuiAddress))) {
+        throw new Error("The authorization transaction finished, but the buyer is not in the file's recipients on Sui.");
+      }
       transitionPurchase("seller", arcAddress, purchase.key, "access_granted", {
         suiAuthorizationDigest: digest,
-      }, "Buyer added as Morse recipient.");
-      toast.success("Buyer authorised on Morse. They can now decrypt the file.");
+      }, "Buyer added as Morse recipient and confirmed on Sui.");
+      toast.success("Buyer authorised on Morse and confirmed on Sui.");
     } catch (err) {
       transitionPurchase("seller", arcAddress, purchase.key, "authorization_failed", undefined, err instanceof Error ? err.message : "Authorisation failed.");
       toast.error(err instanceof Error ? err.message : "Could not authorise buyer.");
@@ -256,31 +274,34 @@ function PendingClaimImporter({ initialClaim }: { initialClaim: string | null })
       if (!arcAddress) return;
       try {
         setWorking(true);
-        const { claim } = await verifyAccessClaimFromString(encoded, arcAddress as `0x${string}`);
-        const key = buildPurchaseKey(tier, claim.listingId, claim.arcTxHash, claim.buyerArc);
-        // Look up the seller's listing metadata (if present) to find the morseFileId.
-        const sellerMeta = typeof window !== "undefined"
-          ? JSON.parse(localStorage.getItem(`arcive:listing-metadata:v1:${tier}:${arcAddress.toLowerCase()}`) ?? "{}")
-          : {};
-        const items: Array<{ listingId: string; morseFileId: string }> = sellerMeta?.items ?? [];
-        const morseFileId = items.find((i) => i.listingId === claim.listingId)?.morseFileId ?? null;
-        putPurchase("seller", arcAddress, {
+        const { claim, purchase } = await verifyAccessClaimFromString(encoded, arcAddress as `0x${string}`);
+        const key = buildPurchaseKey(tier, purchase.listingId.toString(), claim.arcTxHash, purchase.buyer);
+        // The seller's own listing metadata names the file; it must match the on-chain commitment.
+        const localFile = getListingMetadata(tier, arcAddress, purchase.listingId.toString())?.morseFileId ?? null;
+        const morseFileId = localFile && matchesListingCommitment(localFile, purchase.morseEntry) ? localFile : null;
+        const saved = putPurchase("seller", arcAddress, {
           key,
           tier,
-          purchaseId: claim.purchaseId,
-          listingId: claim.listingId,
+          purchaseId: purchase.purchaseId.toString(),
+          listingId: purchase.listingId.toString(),
           arcTxHash: claim.arcTxHash,
-          buyerArcAddress: claim.buyerArc,
+          buyerArcAddress: purchase.buyer.toLowerCase(),
           sellerArcAddress: arcAddress.toLowerCase(),
-          priceWei: "0", // actual amount is on chain; a later refinement reads it.
+          priceWei: purchase.price.toString(),
           morseFileId,
           buyerSuiAddress: claim.buyerSui,
           suiAuthorizationDigest: null,
           state: "payment_confirmed",
-          history: [{ at: Date.now(), state: "payment_confirmed", note: "Claim imported from buyer." }],
+          history: [{ at: Date.now(), state: "payment_confirmed", note: "Claim verified against the Arc contract." }],
           updatedAt: Date.now(),
         });
-        toast.success(`Access claim imported from ${shortenAddress(claim.buyerArc)}`);
+        if (saved.state !== "payment_confirmed") {
+          toast.message(`This purchase is already ${stateLabel(saved.state).toLowerCase()}.`);
+        } else if (!morseFileId) {
+          toast.warning("Payment verified, but this browser has no listing file matching the on-chain commitment. Open the listing's file to authorise.");
+        } else {
+          toast.success(`Access claim verified for ${shortenAddress(purchase.buyer)}`);
+        }
         setValue("");
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Claim could not be verified.");
@@ -312,11 +333,17 @@ function PendingClaimImporter({ initialClaim }: { initialClaim: string | null })
     <Card className="flex flex-col gap-2 p-4">
       <h3 className="text-sm font-semibold">Import access claim</h3>
       <p className="text-xs text-muted-foreground">
-        Paste the URL or claim code the buyer sent after paying. ARCIVE re-fetches the Arc transaction,
-        verifies the Sui signature, and queues the authorisation.
+        Paste the URL or claim code the buyer sent after paying. ARCIVE reads the purchase from the Arc
+        contract, checks that the paying Arc wallet and the Sui recipient both signed, and queues the
+        authorisation. Nothing is granted until you approve it.
       </p>
       <div className="flex gap-2">
-        <Input value={value} onChange={(e) => setValue(e.target.value)} placeholder="arcive://claim or ?claim=…" />
+        <Input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="Paste the claim link or code"
+          aria-label="Access claim link or code"
+        />
         <Button onClick={() => importClaim(extractClaim(value))} disabled={!value || working}>
           {working ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           Verify & import
@@ -324,7 +351,7 @@ function PendingClaimImporter({ initialClaim }: { initialClaim: string | null })
       </div>
       {preview ? (
         <p className="text-[11px] text-muted-foreground">
-          Claim previews: purchase #{preview.purchaseId}, listing #{preview.listingId}, Sui{" "}
+          Unverified preview: purchase #{preview.purchaseId}, listing #{preview.listingId}, Sui{" "}
           <code className="font-mono">{shortenAddress(preview.buyerSui, 6)}</code>
         </p>
       ) : null}
@@ -333,7 +360,5 @@ function PendingClaimImporter({ initialClaim }: { initialClaim: string | null })
 }
 
 function extractClaim(input: string): string {
-  const t = input.trim();
-  const m = t.match(/[?&]claim=([^&\s]+)/);
-  return m ? decodeURIComponent(m[1]) : t;
+  return extractClaimFromText(input);
 }

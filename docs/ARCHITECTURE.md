@@ -117,7 +117,16 @@ grants are delivered separately, and the UI shows that boundary explicitly.
 
 ## Verification Centre, activity and analytics
 
-Phase 07 adds three surfaces over the existing integrations: `/verification` (per-file and per-purchase independent checks), `/activity` (unified Arc + Sui + local timeline) and `/receipt` (public, fragment-encoded shareable receipts). Every check is tagged with its source (Arc chain, Sui chain, Morse, Walrus, Local compute, ARCIVE index) and a mixed set of checks is never collapsed to a single "verified" badge. See `VERIFICATION-CENTRE.md` for the full source table.
+Phase 07 adds three surfaces over the existing integrations: `/verification` (per-file and per-purchase independent checks), `/activity` (the user's Arc marketplace events plus this browser's records) and `/receipt` (public, fragment-encoded shareable receipts). Every check is tagged with its source (Arc chain, Sui chain, Morse, Walrus, Local compute, ARCIVE index). The overall status is "verified" only when every check is verified; a check that was not run keeps it at "partly verified". See `VERIFICATION-CENTRE.md` for the full source table.
+
+Phase 08 changes:
+- The receipt page re-runs every check live from the receipt's identifiers (`live-receipt.ts`) and
+  shows the sender's snapshot only as an unverified claim.
+- Encrypted files get a **decrypt test**: the viewer's own Seal session decrypts the file in the
+  browser, the plaintext digest is checked against the envelope, and the plaintext is discarded.
+- Walrus expiry is read from the Blob object on Sui, not from the local index.
+- Activity reads Arc block times instead of inventing them, and shows only the connected user's events.
+  Analytics totals come from Arc events, never from local purchase records.
 
 New modules:
 
@@ -130,8 +139,8 @@ New modules:
 
 Phase 06 layers paid file access on top of the Phase 05 marketplace contract and the existing
 Morse/Seal stack. Flow: creator lists an encrypted file → buyer pays USDC on Arc → buyer signs an
-`AccessClaim` with their Sui wallet → seller verifies the claim and calls `Morse.addRecipient` →
-buyer downloads via the existing Seal flow. Cross-chain state is tracked in a local purchase
+`AccessClaim` with their Sui wallet and their Arc wallet → seller verifies the claim against the
+contract and calls `Morse.addRecipient` → buyer downloads via the existing Seal flow. Cross-chain state is tracked in a local purchase
 store, discovery scans recent `ListingCreated` events, paid private listings are hard-disabled on
 Mainnet (no Seal). Full details in `ACCESS-MARKETPLACE.md`.
 
@@ -140,10 +149,26 @@ New modules:
 - `lib/arc/{listing-metadata,purchase-store,access-claim,listing-discovery,marketplace-capabilities,use-access-claim}.ts`
 - `components/marketplace/*`: `marketplace-view`, `listing-card`, `listing-detail-dialog`,
   `create-listing-dialog`, `sales-view`, `purchases-view`.
+- `lib/arc/access-check.ts` (Phase 08): matches a Morse file to a listing's `morseEntry` commitment and
+  reads Sui membership.
+
+### Cross-chain trust rules (Phase 08)
+
+- An Arc payment never grants Sui access by itself. Only the seller's `addRecipient` does, and the app
+  reports "access granted" only after reading the buyer back from the file's member list.
+- Every purchase is checked through `verifyPurchaseOnChain` (receipt status, marketplace address,
+  emitter, contract storage). Client-side flags or bare transaction hashes are never trusted.
+- Access claims are signed by both the paying Arc wallet and the receiving Sui wallet.
+- The seller authorizes only the file whose id hashes to the listing's on-chain `morseEntry`.
+- The storage engine refuses to sign Sui transactions or Seal session messages unless the wallet
+  readiness checks pass (linked, verified Sui identity; connected Sui account equals the linked one;
+  Arc and Sui on the same network tier).
 
 ## Not built yet
 
 - A dedicated marketplace indexer (listings are discovered by log scan).
-- Shared off-chain listing-metadata channel (metadata is seller-local for now).
+- Shared off-chain listing-metadata channel. Titles and descriptions are seller-local, so buyers see
+  `Listing #N`.
+- A Sui event feed in `/activity` (Sui state is checked per item in the Verification Centre).
 - Cross-chain atomicity or verifier-backed escrow between Arc payments and Sui access.
 - Private storage on Mainnet (see `MAINNET-READINESS.md`).

@@ -3,15 +3,14 @@
 /**
  * Hooks for building and verifying access claims (see access-claim.ts).
  *
- * Signing uses dapp-kit's `useSignPersonalMessage` with the currently connected Sui wallet, which
- * must match the Phase 03 linked identity in the active profile. We refuse to sign otherwise, so a
- * seller never receives a claim naming the wrong Sui address.
+ * The buyer signs with the connected Sui wallet (which must be the verified linked identity) and
+ * then with the Arc wallet that paid. The seller verifies both signatures against a purchase read
+ * from the Arc contract itself.
  */
 
-import { useSignPersonalMessage } from "@mysten/dapp-kit";
-import { useCurrentAccount } from "@mysten/dapp-kit";
+import { useCurrentAccount, useSignPersonalMessage } from "@mysten/dapp-kit";
 import { useCallback } from "react";
-import { useAccount } from "wagmi";
+import { useAccount, useSignMessage } from "wagmi";
 
 import {
   buildAccessClaim,
@@ -20,16 +19,22 @@ import {
   encodeSignedClaim,
   verifySignedClaim,
   type AccessClaim,
+  type ArcSignatureVerifier,
   type SignedAccessClaim,
 } from "@/lib/arc/access-claim";
-import { decodePurchaseReceipt, requireMarketplaceAddress } from "@/lib/arc/marketplace";
-import { waitForArcReceipt } from "@/lib/arc/transactions";
+import {
+  getArcPublicClient,
+  requireMarketplaceAddress,
+  verifyPurchaseOnChain,
+  type Purchase,
+} from "@/lib/arc/marketplace";
 import { getConfiguredArcChain } from "@/lib/arc/wagmi";
 import { useActiveProfile } from "@/lib/profile/use-profile";
 import { getNetworkConfig } from "@/lib/config/networks";
 
 export function useSignAccessClaim() {
   const { mutateAsync: signPersonalMessage } = useSignPersonalMessage();
+  const { signMessageAsync } = useSignMessage();
   const account = useCurrentAccount();
   const profile = useActiveProfile();
   const { address: arcAddress } = useAccount();
@@ -49,58 +54,59 @@ export function useSignAccessClaim() {
       if (!profile.linkedSui.verified) {
         throw new Error("The linked Sui identity is not verified. Re-link with a signature first.");
       }
-      const marketplace = requireMarketplaceAddress();
+      // Refuse to sign for a purchase this Arc wallet did not make.
+      const verified = await verifyPurchaseOnChain(args.arcTxHash);
+      if (verified.purchase.buyer.toLowerCase() !== arcAddress.toLowerCase()) {
+        throw new Error("This purchase was paid by a different Arc wallet.");
+      }
       const claim: AccessClaim = buildAccessClaim({
         tier,
         chainId,
-        marketplace,
-        purchaseId: args.purchaseId,
-        listingId: args.listingId,
+        marketplace: requireMarketplaceAddress(),
+        purchaseId: verified.purchase.purchaseId,
+        listingId: verified.purchase.listingId,
         arcTxHash: args.arcTxHash,
         buyerArc: arcAddress,
         buyerSui: account.address,
       });
-      const { bytes } = claimMessage(claim);
-      const { signature } = await signPersonalMessage({
+      const { message, bytes } = claimMessage(claim);
+      const { signature: suiSignature } = await signPersonalMessage({
         message: bytes,
         account,
         chain: `sui:${profile.linkedSui.tier}`,
       });
-      return { claim, signature };
+      const arcSignature = await signMessageAsync({ account: arcAddress, message });
+      return { claim, suiSignature, arcSignature };
     },
-    [arcAddress, account, profile, tier, chainId, signPersonalMessage],
+    [arcAddress, account, profile, tier, chainId, signPersonalMessage, signMessageAsync],
   );
 }
 
+/** viem's verifyMessage over the Arc RPC handles EOAs and ERC-1271 smart accounts. */
+export const verifyArcSignatureOnChain: ArcSignatureVerifier = ({ address, message, signature }) =>
+  getArcPublicClient().verifyMessage({ address, message, signature });
+
 /**
- * Seller-side verification: given an encoded claim, re-fetch the Arc transaction, parse the
- * PurchaseCompleted event, and verify the claim's Sui signature + on-chain consistency.
+ * Seller-side verification: the purchase is verified on Arc, it must belong to this seller, and
+ * both signatures must cover exactly that purchase.
  */
 export async function verifyAccessClaimFromString(
   encoded: string,
-  expectedSeller: `0x${string}` | null,
-): Promise<{ claim: AccessClaim }> {
+  expectedSeller: `0x${string}`,
+): Promise<{ claim: AccessClaim; purchase: Purchase }> {
   const signed = decodeSignedClaim(encoded);
-  const tier = getNetworkConfig().arc.tier;
-  const chainId = getConfiguredArcChain().id;
-  const marketplace = requireMarketplaceAddress();
-
-  const receipt = await waitForArcReceipt(signed.claim.arcTxHash, { confirmations: 1, timeoutMs: 30_000 });
-  const decoded = decodePurchaseReceipt(receipt);
-
-  const claim = await verifySignedClaim(signed, {
-    tier,
-    chainId,
-    marketplace,
-    expectedSeller,
-    expectedPurchaseId: decoded.purchaseId,
-    expectedBuyerArc: decoded.buyer,
-  });
-
-  if (expectedSeller && decoded.seller.toLowerCase() !== expectedSeller.toLowerCase()) {
+  const verified = await verifyPurchaseOnChain(signed.claim.arcTxHash);
+  if (verified.purchase.seller.toLowerCase() !== expectedSeller.toLowerCase()) {
     throw new Error("This claim is for a listing you don't own.");
   }
-  return { claim };
+  const claim = await verifySignedClaim(signed, {
+    tier: getNetworkConfig().arc.tier,
+    chainId: getConfiguredArcChain().id,
+    marketplace: verified.marketplace,
+    purchase: verified.purchase,
+    verifyArcSignature: verifyArcSignatureOnChain,
+  });
+  return { claim, purchase: verified.purchase };
 }
 
 export { encodeSignedClaim, decodeSignedClaim };

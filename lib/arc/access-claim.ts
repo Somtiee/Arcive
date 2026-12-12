@@ -1,36 +1,29 @@
 "use client";
 
 /**
- * Access claim: buyer-signed proof that a specific Sui address belongs to the buyer and is the
- * intended recipient for a specific Arc purchase.
+ * Access claim: proof that the Arc wallet which paid for a purchase wants a specific Sui address
+ * to receive access, and that the Sui address's owner agrees.
  *
- * Flow:
- *   1. Buyer pays on Arc. Arc contract emits `PurchaseCompleted(purchaseId, listingId, buyer, …)`.
- *   2. Buyer's client builds an AccessClaim naming (tier, chainId, marketplace, purchaseId,
- *      listingId, arcTxHash, buyerArc, buyerSui, nonce, issuedAt) and signs the human-readable
- *      message with their Sui wallet (Phase 03's `useSignPersonalMessage`).
- *   3. The claim travels to the seller via a share URL (or copy/paste).
- *   4. Seller's client re-fetches the `PurchaseCompleted` event on Arc, re-verifies the Sui
- *      signature against the claimed Sui address (reusing the same `verifyPersonalMessageSignature`
- *      helper as Phase 03's identity linking), and only then calls `morseAdapter.addRecipient`.
+ * Both wallets sign the same canonical message:
+ *   - the Arc buyer signs it (EIP-191 personal_sign). Purchase events are public, so without this
+ *     anyone could name a real buyer's Arc address in a claim and have their own Sui key authorised.
+ *   - the Sui recipient signs it (Sui personal message), so a buyer cannot point access at an
+ *     address they do not control.
  *
- * Security properties:
- *   - The seller never trusts the buyer's claim of "my Sui address is X" without the signature.
- *   - The seller never authorises for a purchase they can't find on Arc.
- *   - Replay against a different listing is blocked by binding `marketplace`, `listingId` and
- *     `arcTxHash` into the signed message.
- *   - Claims expire after `CLAIM_TTL_MS`, after which the seller refuses them. This is a UX
- *     boundary, not a security one: Arc + Sui are the authoritative sources.
+ * The seller then verifies the purchase on Arc (receipt, emitter, contract storage; see
+ * `verifyPurchaseOnChain`) and checks every claimed id against it before calling Morse
+ * `addRecipient`. The claim's TTL is a UX boundary; Arc and Sui are the authoritative sources.
  */
 
 import { verifyPersonalMessageSignature } from "@mysten/sui/verify";
 import { fromBase64, toBase64 } from "@mysten/bcs";
 import { isValidSuiAddress, normalizeSuiAddress } from "@mysten/sui/utils";
-import type { Address } from "viem";
+import type { Address, Hex } from "viem";
 
 import type { NetworkTier } from "@/lib/config/networks";
 
-export const ACCESS_CLAIM_VERSION = 1;
+/** v1 claims carried only a Sui signature and are refused. */
+export const ACCESS_CLAIM_VERSION = 2;
 export const ACCESS_CLAIM_TTL_MS = 24 * 60 * 60 * 1000; // 24h
 
 export type AccessClaim = {
@@ -49,9 +42,14 @@ export type AccessClaim = {
 
 export type SignedAccessClaim = {
   claim: AccessClaim;
-  /** Sui wallet signature over the canonical message bytes (base64 serialized Sui personal-message sig). */
-  signature: string;
+  /** Sui wallet signature over the canonical message bytes (serialized Sui personal-message signature). */
+  suiSignature: string;
+  /** Arc buyer's EIP-191 signature over the same message. */
+  arcSignature: Hex;
 };
+
+/** Verifies an EIP-191 signature. Injected so the browser can use the Arc RPC (ERC-1271 aware). */
+export type ArcSignatureVerifier = (args: { address: Address; message: string; signature: Hex }) => Promise<boolean>;
 
 function randomNonce(): string {
   const bytes = new Uint8Array(16);
@@ -79,7 +77,8 @@ export function claimMessage(claim: AccessClaim): { message: string; bytes: Uint
     `Nonce: ${claim.nonce}`,
     `Issued at: ${new Date(claim.issuedAt).toISOString()}`,
     "",
-    "Signing proves this Sui address belongs to the Arc buyer above. No transaction will be submitted.",
+    "The Arc buyer and the Sui recipient both sign this message: the buyer asks for access to go to",
+    "the Sui address above, and its owner agrees. No transaction will be submitted.",
   ].join("\n");
   return { message, bytes: new TextEncoder().encode(message) };
 }
@@ -139,8 +138,13 @@ export function decodeSignedClaim(encoded: string): SignedAccessClaim {
 function validateShape(signed: SignedAccessClaim) {
   const c = signed?.claim;
   if (!c) throw new Error("Malformed access claim: missing claim.");
-  if (typeof signed.signature !== "string" || !signed.signature) throw new Error("Malformed access claim: missing signature.");
-  if (c.version !== ACCESS_CLAIM_VERSION) throw new Error(`Unsupported claim version ${c.version}.`);
+  if (c.version !== ACCESS_CLAIM_VERSION) {
+    throw new Error(`Unsupported claim version ${c.version}. Ask the buyer to sign a new claim with both wallets.`);
+  }
+  if (typeof signed.suiSignature !== "string" || !signed.suiSignature) throw new Error("Malformed access claim: missing Sui signature.");
+  if (typeof signed.arcSignature !== "string" || !/^0x[0-9a-fA-F]+$/.test(signed.arcSignature)) {
+    throw new Error("Malformed access claim: missing Arc buyer signature.");
+  }
   if (c.tier !== "mainnet" && c.tier !== "testnet") throw new Error("Invalid tier in access claim.");
   if (typeof c.chainId !== "number") throw new Error("Invalid chainId in access claim.");
   if (!/^0x[0-9a-fA-F]{40}$/.test(c.marketplace)) throw new Error("Invalid marketplace address in access claim.");
@@ -167,36 +171,35 @@ export type ClaimVerificationContext = {
   tier: NetworkTier;
   chainId: number;
   marketplace: `0x${string}`;
-  /** Required: must match the claim's seller to prevent one seller authorising for another. */
-  expectedSeller: `0x${string}` | null;
-  /** When present, requires the claim's purchaseId to match this on-chain record. */
-  expectedPurchaseId?: bigint;
-  /** When present, requires the claim's buyerArc to match this address. */
-  expectedBuyerArc?: `0x${string}`;
+  /** The verified on-chain purchase. Every id in the claim must match it. */
+  purchase: { purchaseId: bigint; listingId: bigint; buyer: `0x${string}` };
+  verifyArcSignature: ArcSignatureVerifier;
   now?: number;
 };
 
 /**
- * Verify a claim's Sui signature and cross-check it against a context derived from on-chain reads.
- * The caller is expected to have already fetched the `PurchaseCompleted` event and passed its
- * fields in via `expectedPurchaseId` / `expectedBuyerArc`.
+ * Verify both signatures and cross-check every claimed field against the purchase that
+ * `verifyPurchaseOnChain` read from Arc.
  */
 export async function verifySignedClaim(
   signed: SignedAccessClaim,
   ctx: ClaimVerificationContext,
 ): Promise<AccessClaim> {
   const now = ctx.now ?? Date.now();
-  const { claim, signature } = signed;
+  const { claim, suiSignature, arcSignature } = signed;
 
   if (claim.tier !== ctx.tier) throw new AccessClaimError("tier_mismatch", `Claim is for ${claim.tier} but this app runs on ${ctx.tier}.`);
   if (claim.chainId !== ctx.chainId) throw new AccessClaimError("chain_mismatch", `Claim chain id ${claim.chainId} does not match ${ctx.chainId}.`);
   if (claim.marketplace !== (ctx.marketplace.toLowerCase() as `0x${string}`)) {
     throw new AccessClaimError("marketplace_mismatch", "Claim points at a different marketplace contract.");
   }
-  if (ctx.expectedPurchaseId !== undefined && claim.purchaseId !== ctx.expectedPurchaseId.toString()) {
+  if (claim.purchaseId !== ctx.purchase.purchaseId.toString()) {
     throw new AccessClaimError("purchase_mismatch", "Claim's purchase id does not match the on-chain record.");
   }
-  if (ctx.expectedBuyerArc && claim.buyerArc !== (ctx.expectedBuyerArc.toLowerCase() as `0x${string}`)) {
+  if (claim.listingId !== ctx.purchase.listingId.toString()) {
+    throw new AccessClaimError("listing_mismatch", "Claim names a different listing than the one that was paid for.");
+  }
+  if (claim.buyerArc !== (ctx.purchase.buyer.toLowerCase() as `0x${string}`)) {
     throw new AccessClaimError("buyer_mismatch", "Claim's Arc buyer does not match the on-chain record.");
   }
   if (now - claim.issuedAt > ACCESS_CLAIM_TTL_MS) {
@@ -206,21 +209,41 @@ export async function verifySignedClaim(
     throw new AccessClaimError("future", "Access claim is dated in the future; refusing.");
   }
 
-  const { bytes } = claimMessage(claim);
+  const { message, bytes } = claimMessage(claim);
   let pubkey;
   try {
-    pubkey = await verifyPersonalMessageSignature(bytes, signature, { address: claim.buyerSui });
+    pubkey = await verifyPersonalMessageSignature(bytes, suiSignature, { address: claim.buyerSui });
   } catch (err) {
     const reason = err instanceof Error ? err.message : "signature did not verify";
     throw new AccessClaimError("bad_signature", `Sui signature did not verify: ${reason}`);
   }
-  if (pubkey.toSuiAddress().toLowerCase() !== claim.buyerSui.toLowerCase()) {
+  if (normalizeSuiAddress(pubkey.toSuiAddress()) !== normalizeSuiAddress(claim.buyerSui)) {
     throw new AccessClaimError("address_mismatch", "Sui signature does not match the claimed address.");
+  }
+
+  let arcValid = false;
+  try {
+    arcValid = await ctx.verifyArcSignature({ address: claim.buyerArc, message, signature: arcSignature });
+  } catch {
+    arcValid = false;
+  }
+  if (!arcValid) {
+    throw new AccessClaimError("arc_signature", "The Arc buyer did not sign this claim. Only the wallet that paid can request access.");
   }
   return claim;
 }
 
-/** Build a share URL the buyer can hand to the seller. */
+/**
+ * Build a share URL the buyer can hand to the seller. The claim goes in the fragment, which
+ * browsers do not send to servers, so the Arc-to-Sui wallet link never reaches a server log.
+ */
 export function buildClaimShareUrl(origin: string, encoded: string): string {
-  return `${origin.replace(/\/$/, "")}/dashboard?view=sales&claim=${encoded}`;
+  return `${origin.replace(/\/$/, "")}/dashboard?view=sales#claim=${encoded}`;
+}
+
+/** Pulls an encoded claim out of a pasted URL (fragment or legacy query) or returns the input. */
+export function extractClaimFromText(input: string): string {
+  const t = input.trim();
+  const m = t.match(/[#?&]claim=([^&#\s]+)/);
+  return m ? decodeURIComponent(m[1]) : t;
 }

@@ -142,7 +142,7 @@ function MarketplaceHeader({ caps }: { caps: ReturnType<typeof evaluateMarketpla
   const tier = getNetworkConfig().arc.tier;
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-4">
-      <h1 className="text-base font-semibold">Access Marketplace</h1>
+      <h2 className="text-base font-semibold">Access Marketplace</h2>
       <p className="text-xs text-muted-foreground">
         Pay USDC on Arc {tier} to access encrypted files on Walrus. Payment settles directly to the
         seller; the seller then authorises your Sui wallet on Morse so Seal releases the decryption

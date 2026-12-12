@@ -1,8 +1,10 @@
 # Mainnet readiness
 
-Last updated 2026-12-11 (Phase 04). Mainnet was checked read-only: no Mainnet transaction was broadcast, no
-Mainnet storage was bought and no Mainnet credential was used. Testnet was exercised with throwaway test
-wallets (`npm run test:testnet`).
+Last updated 2026-12-11 (Phase 08). Mainnet was checked read-only: no Mainnet transaction was broadcast, no
+Mainnet storage was bought, no contract was deployed to Arc Mainnet and no Mainnet credential was used. The live
+Seal/Morse evidence below is from the Phase 04 run of `npm run test:testnet`. That suite was **not re-run in
+Phase 08**: it needs funded throwaway Testnet wallets, and the wallet file from Phase 04 no longer exists. The
+Phase 08 Arc checks did run live (read-only) against Arc Testnet.
 
 ## Verdict
 
@@ -13,6 +15,9 @@ wallets (`npm run test:testnet`).
 | Public uploads through Morse on **Mainnet** | Implemented. Same code path as Testnet, **not yet run on Mainnet** |
 | ARCIVE network stack (Sui gRPC/GraphQL, Walrus, Arc RPC) | Reachable and correctly configured on both networks |
 | DecenDrive's legacy encryption | Removed. Legacy files are shown as exposed (see `SECURITY-FINDINGS.md`) |
+| Arc marketplace on **Testnet** (`0x6E4d…5e39`) | **Works.** Deployed; a real purchase verified live by `scripts/verify-arc-purchase.ts` in Phase 08 |
+| Arc marketplace on **Mainnet** | **Not deployed.** Needs explicit approval, a multisig owner and a funded deployer |
+| Paid private listings (Arc payment → Seal access) on Mainnet | **Disabled**, because Mainnet Seal is disabled |
 
 **Why Mainnet private storage is off.** Mainnet Seal needs commercial key-server credentials. The Morse SDK
 refuses to build its Seal adapter on Mainnet, and Mysten's Mainnet committee aggregator returns `HTTP 401`
@@ -58,6 +63,9 @@ signers. **Probe** = read-only check. **Unit** = mocked unit test. **Not run** =
 | Mainnet confirmation before any paid action | UI only (not driven by a test) | UI only |
 | Legacy DecenDrive file listing | n/a (no Testnet deployment) | Route built; not run against a live Mainnet wallet in Phase 04 |
 | Real browser-wallet signing (Slush etc.) for uploads | **Not run** (tests sign with keypairs) | Not run |
+| Arc purchase verification (`verifyPurchaseOnChain`) against a real purchase, plus negative cases | **Live** (Phase 08, read-only) | Not run (no Mainnet contract) |
+| Access claim v2 dual signatures (Sui Ed25519 + Arc secp256k1) | Unit, with real keys | Unit |
+| Full buyer→seller→Seal flow with two browser wallets | **Not run in Phase 08** (needs manual wallet signing) | Disabled |
 
 Testnet evidence from the last runs (Testnet only):
 - private file `0xfe27f959…94d9`, tx `2uTkK4VC…FzQF`
@@ -116,3 +124,9 @@ now, or from the current epoch's start when the chain reports it (`lib/storage/e
 4. **RPC capacity:** public Sui endpoints are rate-limited. Production needs a dedicated gRPC/GraphQL provider.
 5. **Revocation semantics:** a removed recipient keeps keys already cached in an open session. Users are told
    this; it is inherent to Seal and cannot be fixed in ARCIVE.
+6. **Arc marketplace:** deploy to Arc Mainnet only with explicit approval; transfer ownership to a multisig;
+   consider fixing CS-3 (`_page` overflow) in that deployment (see `CONTRACT-SECURITY.md`).
+7. **Listing metadata:** buyers on other devices see `Listing #N` until a shared, seller-signed metadata
+   channel exists.
+8. **Indexing:** activity and listing discovery scan the last 50,000 Arc blocks through the public RPC,
+   which rate-limits bursts (HTTP 429 seen in Phase 08). Production needs an indexer or a dedicated RPC.

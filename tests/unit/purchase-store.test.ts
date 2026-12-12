@@ -22,9 +22,11 @@ beforeAll(() => {
 
 import {
   buildPurchaseKey,
+  canTransition,
   getPurchase,
   listPurchases,
   putPurchase,
+  removePurchase,
   stateLabel,
   transitionPurchase,
   type PurchaseRecord,
@@ -78,6 +80,51 @@ describe("purchase-store", () => {
     const rec = baseRecord();
     putPurchase("buyer", BUYER, rec);
     expect(listPurchases("seller", BUYER)).toHaveLength(0);
+  });
+
+  it("never moves an access-granted purchase backwards when a claim is re-imported", () => {
+    const seller = "0x00000000000000000000000000000000000000a1";
+    const rec = baseRecord({ state: "access_granted", suiAuthorizationDigest: "digest-1" });
+    putPurchase("seller", seller, rec);
+    const after = putPurchase("seller", seller, baseRecord({ state: "access_pending", suiAuthorizationDigest: null }));
+    expect(after.state).toBe("access_granted");
+    expect(getPurchase("seller", seller, rec.key)?.suiAuthorizationDigest).toBe("digest-1");
+  });
+
+  it("refuses illegal transitions and writes nothing", () => {
+    const buyer = "0x00000000000000000000000000000000000000a2";
+    const rec = baseRecord({ state: "awaiting_payment" });
+    putPurchase("buyer", buyer, rec);
+    // Access cannot be granted before payment is confirmed.
+    expect(transitionPurchase("buyer", buyer, rec.key, "access_granted")).toBeNull();
+    expect(getPurchase("buyer", buyer, rec.key)?.state).toBe("awaiting_payment");
+    // Terminal states stay terminal.
+    expect(canTransition("completed", "access_pending")).toBe(false);
+    expect(canTransition("refunded", "payment_confirmed")).toBe(false);
+    expect(canTransition("payment_failed", "payment_confirmed")).toBe(false);
+    expect(canTransition("authorization_failed", "authorization_submitted")).toBe(true);
+  });
+
+  it("returns null when transitioning an unknown record", () => {
+    expect(transitionPurchase("buyer", BUYER, "missing", "access_pending")).toBeNull();
+  });
+
+  it("removes a draft record", () => {
+    const buyer = "0x00000000000000000000000000000000000000a3";
+    const rec = baseRecord({ state: "draft" });
+    putPurchase("buyer", buyer, rec);
+    removePurchase("buyer", buyer, rec.key);
+    expect(listPurchases("buyer", buyer)).toHaveLength(0);
+  });
+
+  it("returns a stable list until the store changes (useSyncExternalStore would loop otherwise)", () => {
+    const buyer = "0x00000000000000000000000000000000000000a4";
+    putPurchase("buyer", buyer, baseRecord());
+    const first = listPurchases("buyer", buyer);
+    expect(listPurchases("buyer", buyer)).toBe(first);
+    putPurchase("buyer", buyer, baseRecord({ key: "other", updatedAt: 5 }));
+    expect(listPurchases("buyer", buyer)).not.toBe(first);
+    expect(listPurchases("buyer", buyer)).toHaveLength(2);
   });
 
   it("gives a human label for every state", () => {

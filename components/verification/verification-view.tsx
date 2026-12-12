@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Clock, FileSearch, Loader2, Receipt, ShieldCheck, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, FileSearch, KeyRound, Loader2, Receipt, Share2, ShieldCheck, XCircle } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useAccount } from "wagmi";
@@ -12,14 +12,22 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { CheckRow } from "@/components/verification/check-row";
 import { HashCopy } from "@/components/verification/hash-copy";
 import { verifyArcPayment, type ArcPaymentVerification } from "@/lib/verification/arc-verification";
-import { verifyArciveFile, type FileVerification } from "@/lib/verification/file-verification";
+import { runDecryptTest, verifyArciveFile, type FileVerification } from "@/lib/verification/file-verification";
 import { verifySuiAuthorization, type SuiAuthorizationVerification } from "@/lib/verification/sui-verification";
 import { buildReceipt, type ProofReceipt } from "@/lib/verification/receipt";
-import { rollupStatus, STATUS_LABEL, type VerificationStatus } from "@/lib/verification/sources";
-import { buildReceiptShareUrl, encodePublicReceipt, toPublicReceipt } from "@/lib/verification/share-receipt";
+import { overallLabel, rollupStatus, type VerificationCheck, type VerificationStatus } from "@/lib/verification/sources";
+import {
+  buildReceiptShareUrl,
+  DEFAULT_RECEIPT_PRIVACY,
+  encodePublicReceipt,
+  toPublicReceipt,
+  type ReceiptPrivacy,
+} from "@/lib/verification/share-receipt";
+import { getListingMetadata } from "@/lib/arc/listing-metadata";
+import { useStorageEngine } from "@/lib/storage/use-storage-engine";
 import { useCurrentAccount } from "@mysten/dapp-kit";
 import { readFileIndex, useFileIndex } from "@/lib/storage/file-index";
-import { listPurchases, type PurchaseRecord } from "@/lib/arc/purchase-store";
+import { usePurchases, type PurchaseRecord } from "@/lib/arc/purchase-store";
 import { formatUsdcDisplay } from "@/lib/arc/payments";
 import { getNetworkConfig } from "@/lib/config/networks";
 import type { ArciveFileRecord } from "@/lib/storage/types";
@@ -29,19 +37,20 @@ export function VerificationView() {
   const sui = useCurrentAccount();
   const arc = useAccount();
   const index = useFileIndex(tier, sui?.address ?? null);
-  const purchases = React.useMemo(
-    () => (arc.address ? [...listPurchases("buyer", arc.address), ...listPurchases("seller", arc.address)] : []),
-    [arc.address],
-  );
+  const bought = usePurchases("buyer", arc.address ?? null);
+  const sold = usePurchases("seller", arc.address ?? null);
+  const purchases = React.useMemo(() => [...bought, ...sold], [bought, sold]);
 
   const [selectedFile, setSelectedFile] = React.useState<ArciveFileRecord | null>(null);
   const [selectedPurchase, setSelectedPurchase] = React.useState<PurchaseRecord | null>(null);
+  const [showAllFiles, setShowAllFiles] = React.useState(false);
 
-  const recentFiles = index.files.filter((f) => !f.trashedAt).slice(0, 12);
+  const liveFiles = index.files.filter((f) => !f.trashedAt);
+  const recentFiles = showAllFiles ? liveFiles : liveFiles.slice(0, 12);
 
   return (
     <div className="flex flex-col gap-6">
-      <Overview files={recentFiles} purchases={purchases} />
+      <Overview files={liveFiles} purchases={purchases} />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="flex flex-col gap-3">
@@ -61,6 +70,11 @@ export function VerificationView() {
               />
             ))
           )}
+          {liveFiles.length > 12 ? (
+            <button type="button" className="self-start text-xs text-primary underline" onClick={() => setShowAllFiles((v) => !v)}>
+              {showAllFiles ? "Show recent only" : `Show all ${liveFiles.length} files`}
+            </button>
+          ) : null}
         </div>
         <div className="flex flex-col gap-3">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Purchases</h2>
@@ -93,14 +107,17 @@ export function VerificationView() {
 }
 
 function Overview({ files, purchases }: { files: ArciveFileRecord[]; purchases: PurchaseRecord[] }) {
-  const arcTxs = purchases.filter((p) => p.arcTxHash).length;
-  const suiTxs = purchases.filter((p) => p.suiAuthorizationDigest).length;
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-      <Stat icon={<FileSearch className="h-4 w-4 text-primary" />} label="Files in index" value={files.length} />
-      <Stat icon={<ShieldCheck className="h-4 w-4 text-primary" />} label="Available" value={files.filter((f) => f.availability === "available" || f.availability === "expiring").length} />
-      <Stat icon={<Receipt className="h-4 w-4 text-primary" />} label="Arc payments" value={arcTxs} />
-      <Stat icon={<Clock className="h-4 w-4 text-primary" />} label="Sui tx records" value={suiTxs} />
+    <div className="flex flex-col gap-2">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat icon={<FileSearch className="h-4 w-4 text-primary" />} label="Files" value={files.length} />
+        <Stat icon={<ShieldCheck className="h-4 w-4 text-primary" />} label="Encrypted files" value={files.filter((f) => f.encryption === "seal").length} />
+        <Stat icon={<Receipt className="h-4 w-4 text-primary" />} label="Purchases with an Arc tx" value={purchases.filter((p) => p.arcTxHash).length} />
+        <Stat icon={<Clock className="h-4 w-4 text-primary" />} label="Sui authorizations" value={purchases.filter((p) => p.suiAuthorizationDigest).length} />
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        These counts come from this browser&apos;s ARCIVE index. Nothing is verified until you select an item and its checks run against Arc, Sui and Walrus.
+      </p>
     </div>
   );
 }
@@ -122,10 +139,11 @@ function FileRow({ file, selected, onSelect }: { file: ArciveFileRecord; selecte
     <button
       type="button"
       onClick={onSelect}
-      className={`flex flex-col items-start gap-1 rounded-md border bg-surface p-3 text-left transition-colors ${selected ? "border-primary/50" : "border-border hover:border-border-strong"}`}
+      aria-pressed={selected}
+      className={`flex w-full min-w-0 flex-col items-start gap-1 rounded-md border bg-surface p-3 text-left transition-colors ${selected ? "border-primary/50" : "border-border hover:border-border-strong"}`}
     >
-      <div className="truncate text-sm font-semibold">{file.name}</div>
-      <div className="truncate text-[11px] text-muted-foreground">
+      <div className="w-full truncate text-sm font-semibold">{file.name}</div>
+      <div className="w-full truncate text-[11px] text-muted-foreground">
         {file.encryption === "seal" ? "Encrypted" : "Public"} · {file.size.toLocaleString()} bytes · Morse {file.morseFileId.slice(0, 10)}…
       </div>
     </button>
@@ -137,10 +155,11 @@ function PurchaseRow({ purchase, selected, onSelect }: { purchase: PurchaseRecor
     <button
       type="button"
       onClick={onSelect}
-      className={`flex flex-col items-start gap-1 rounded-md border bg-surface p-3 text-left transition-colors ${selected ? "border-primary/50" : "border-border hover:border-border-strong"}`}
+      aria-pressed={selected}
+      className={`flex w-full min-w-0 flex-col items-start gap-1 rounded-md border bg-surface p-3 text-left transition-colors ${selected ? "border-primary/50" : "border-border hover:border-border-strong"}`}
     >
       <div className="text-sm font-semibold">Listing #{purchase.listingId}</div>
-      <div className="truncate text-[11px] text-muted-foreground">
+      <div className="w-full truncate text-[11px] text-muted-foreground">
         {purchase.purchaseId ? `Purchase #${purchase.purchaseId} · ` : ""}
         {purchase.arcTxHash ? `${purchase.arcTxHash.slice(0, 10)}…` : "No Arc tx recorded"}
         {purchase.priceWei !== "0" ? ` · ${formatUsdcDisplay(BigInt(purchase.priceWei))}` : ""}
@@ -150,6 +169,12 @@ function PurchaseRow({ purchase, selected, onSelect }: { purchase: PurchaseRecor
 }
 
 function VerificationPanel({ file, purchase }: { file: ArciveFileRecord | null; purchase: PurchaseRecord | null }) {
+  const engine = useStorageEngine();
+  const network = getNetworkConfig().sui.tier;
+  const [decryptChecks, setDecryptChecks] = React.useState<{ fileId: string; checks: VerificationCheck[] } | null>(null);
+  const [privacy, setPrivacy] = React.useState<ReceiptPrivacy>(DEFAULT_RECEIPT_PRIVACY);
+  const listingTitle = purchase ? getListingMetadata(purchase.tier, purchase.sellerArcAddress, purchase.listingId)?.title ?? null : null;
+
   const fileQuery = useQuery<FileVerification | null>({
     queryKey: ["verify", "file", file?.id ?? null],
     enabled: !!file,
@@ -183,22 +208,42 @@ function VerificationPanel({ file, purchase }: { file: ArciveFileRecord | null; 
     staleTime: 10_000,
   });
 
+  const decrypt = useMutation({
+    mutationFn: async () => {
+      if (!file) throw new Error("Pick a file first.");
+      const session = await engine.sealSession();
+      const adapter = await engine.createAdapter();
+      return { fileId: file.id, checks: await runDecryptTest(adapter, file, session) };
+    },
+    onSuccess: (result) => setDecryptChecks(result),
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not run the decrypt test."),
+  });
+  const extraChecks = React.useMemo(
+    () => (decryptChecks && file && decryptChecks.fileId === file.id ? decryptChecks.checks : []),
+    [decryptChecks, file],
+  );
+
   const receipt = React.useMemo<ProofReceipt | null>(() => {
     if (!fileQuery.data && !paymentQuery.data && !accessQuery.data) return null;
-    return buildReceipt({ file: fileQuery.data ?? null, payment: paymentQuery.data ?? null, access: accessQuery.data ?? null });
-  }, [fileQuery.data, paymentQuery.data, accessQuery.data]);
+    return buildReceipt({
+      network,
+      file: fileQuery.data ?? null,
+      payment: paymentQuery.data ?? null,
+      access: accessQuery.data ?? null,
+      extraChecks,
+    });
+  }, [network, fileQuery.data, paymentQuery.data, accessQuery.data, extraChecks]);
 
   const share = useMutation({
     mutationFn: async () => {
-      if (!receipt) throw new Error("Nothing to share");
-      const pub = toPublicReceipt(receipt, { publishFileName: false, publishDescription: false, publishOwnerAddresses: true }, null);
-      const encoded = encodePublicReceipt(pub);
+      if (!receipt) throw new Error("Nothing to share yet.");
+      const encoded = encodePublicReceipt(toPublicReceipt(receipt, privacy, listingTitle));
       const url = buildReceiptShareUrl(window.location.origin, encoded);
-      await navigator.clipboard.writeText(url).catch(() => undefined);
+      await navigator.clipboard.writeText(url);
       return url;
     },
-    onSuccess: (url) => toast.success(`Receipt URL copied (${url.length} chars)`),
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not share"),
+    onSuccess: () => toast.success("Receipt link copied. Anyone who opens it re-checks it live."),
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not copy the receipt link."),
   });
 
   if (!file && !purchase) {
@@ -206,40 +251,75 @@ function VerificationPanel({ file, purchase }: { file: ArciveFileRecord | null; 
   }
 
   const loading = fileQuery.isLoading || paymentQuery.isLoading || accessQuery.isLoading;
+  const canDecrypt = file?.encryption === "seal" && !!engine.account && engine.profile.privateStorageSupported;
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <OverallBadge receipt={receipt} loading={loading} />
-        <Button size="sm" variant="outline" onClick={() => share.mutate()} disabled={!receipt || share.isPending}>
-          {share.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-          Shareable receipt
-        </Button>
-      </div>
+      <OverallBadge receipt={receipt} loading={loading} />
 
       {file ? (
-        <section className="flex flex-col gap-2">
+        <section className="flex flex-col gap-2" aria-label="File checks">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">File</h3>
           <HashCopy label="Morse" value={file.morseFileId} />
           <HashCopy label="Walrus" value={file.walrusBlobId} />
-          {fileQuery.data?.checks.map((c) => <CheckRow key={c.id} check={c} />)}
+          {receipt?.allChecks.filter((c) => fileQuery.data?.checks.some((f) => f.id === c.id) || extraChecks.some((e) => e.id === c.id)).map((c) => (
+            <CheckRow key={c.id} check={c} />
+          ))}
+          {file.encryption === "seal" ? (
+            <Button size="sm" variant="outline" onClick={() => decrypt.mutate()} disabled={!canDecrypt || decrypt.isPending} className="self-start">
+              {decrypt.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+              Run decrypt test
+            </Button>
+          ) : null}
         </section>
       ) : null}
 
       {purchase ? (
-        <section className="flex flex-col gap-2">
+        <section className="flex flex-col gap-2" aria-label="Arc payment checks">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Arc payment</h3>
-          {purchase.arcTxHash ? <HashCopy label="Arc tx" value={purchase.arcTxHash} /> : null}
+          {purchase.arcTxHash ? (
+            <HashCopy label="Arc tx" value={purchase.arcTxHash} />
+          ) : (
+            <p className="text-xs text-muted-foreground">No Arc transaction is recorded for this purchase in this browser, so there is nothing to verify.</p>
+          )}
           {paymentQuery.data?.checks.map((c) => <CheckRow key={c.id} check={c} />)}
         </section>
       ) : null}
 
       {purchase?.morseFileId && purchase.buyerSuiAddress ? (
-        <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Sui authorization</h3>
+        <section className="flex flex-col gap-2" aria-label="Sui access checks">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Access on Sui</h3>
           {accessQuery.data?.checks.map((c) => <CheckRow key={c.id} check={c} />)}
         </section>
       ) : null}
+
+      <section className="flex flex-col gap-2 rounded-md border border-border p-3" aria-label="Share receipt">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Share a receipt</h3>
+        <label className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            className="h-4 w-4"
+            checked={privacy.publishAddresses}
+            onChange={(e) => setPrivacy((p) => ({ ...p, publishAddresses: e.target.checked }))}
+          />
+          Include wallet addresses
+        </label>
+        <label className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            className="h-4 w-4"
+            checked={privacy.publishTitle}
+            disabled={!listingTitle}
+            onChange={(e) => setPrivacy((p) => ({ ...p, publishTitle: e.target.checked }))}
+          />
+          Include the listing title{listingTitle ? "" : " (no listing title)"}
+        </label>
+        <p className="text-[11px] text-muted-foreground">File names, keys and plaintext digests are never included.</p>
+        <Button size="sm" variant="outline" className="self-start" onClick={() => share.mutate()} disabled={!receipt || loading || share.isPending}>
+          {share.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
+          Copy receipt link
+        </Button>
+      </section>
     </div>
   );
 }
@@ -266,7 +346,7 @@ function OverallBadge({ receipt, loading }: { receipt: ProofReceipt | null; load
   return (
     <div className={`flex items-center gap-2 rounded-md border p-3 text-sm ${tone}`}>
       {icon}
-      <strong>Overall: {STATUS_LABEL[status]}</strong>
+      <strong>Overall: {overallLabel(status)}</strong>
     </div>
   );
 }

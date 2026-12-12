@@ -74,7 +74,7 @@ export function SettingsPanel() {
         </CardHeader>
         <CardContent>
           {network.data ? (
-            <div className="grid gap-3 text-sm md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 text-sm md:grid-cols-3">
               <NetworkStat label="Arc" tier={network.data.arc.tier} detail={`Chain ${network.data.arc.chainId}`} />
               <NetworkStat label="Sui" tier={network.data.sui.tier} detail={network.data.sui.grpcUrl} />
               <NetworkStat
@@ -167,7 +167,7 @@ function ThemeOption({
 
 function NetworkStat({ label, tier, detail }: { label: string; tier: string; detail: string }) {
   return (
-    <div className="rounded-md border border-border bg-surface p-3">
+    <div className="min-w-0 rounded-md border border-border bg-surface p-3">
       <div className="flex items-center justify-between">
         <span className="text-xs uppercase tracking-wider text-muted-foreground">{label}</span>
         <Badge variant={tier === "mainnet" ? "success" : tier === "testnet" ? "warning" : "muted"}>

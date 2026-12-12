@@ -52,8 +52,8 @@ export type VerificationCheck = {
 
 /**
  * Overall status of a block of checks. A single failed or expired check must not be reported as
- * "verified". If any check is "pending" / "not-checked" / "rate-limited" and none has failed, the
- * overall state is "pending".
+ * "verified". "verified" requires every check to be verified; a check that was not run keeps the
+ * rollup at "not-checked".
  */
 export function rollupStatus(checks: readonly VerificationCheck[]): VerificationStatus {
   if (checks.length === 0) return "not-checked";
@@ -61,8 +61,16 @@ export function rollupStatus(checks: readonly VerificationCheck[]): Verification
   if (checks.some((c) => c.status === "blob-unavailable")) return "blob-unavailable";
   if (checks.some((c) => c.status === "storage-expired")) return "storage-expired";
   if (checks.some((c) => c.status === "network-error" || c.status === "rate-limited")) return "network-error";
-  if (checks.some((c) => c.status === "pending" || c.status === "not-checked")) return "pending";
+  if (checks.some((c) => c.status === "pending")) return "pending";
+  if (checks.some((c) => c.status === "not-checked")) return "not-checked";
   return checks.every((c) => c.status === "verified") ? "verified" : "pending";
+}
+
+/** Label for a rollup, where "not-checked" means some checks passed and others were not run. */
+export function overallLabel(status: VerificationStatus): string {
+  if (status === "not-checked") return "Partly verified: some checks not run";
+  if (status === "verified") return "All checks verified";
+  return STATUS_LABEL[status];
 }
 
 export const STATUS_LABEL: Record<VerificationStatus, string> = {

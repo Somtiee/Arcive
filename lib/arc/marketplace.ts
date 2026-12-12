@@ -14,10 +14,13 @@
  * USDC on Arc: see lib/config/networks.ts. All amounts here are 18-decimal native USDC.
  */
 
+import { normalizeSuiObjectId } from "@mysten/sui/utils";
 import {
   createPublicClient,
   http,
+  keccak256,
   parseEventLogs,
+  toBytes,
   type Address,
   type Hex,
   type PublicClient,
@@ -269,15 +272,49 @@ export type DecodedPurchase = {
   morseEntry: Hex;
 };
 
-/** Pull the PurchaseCompleted log out of a receipt. Throws if absent or ambiguous. */
-export function decodePurchaseReceipt(receipt: TransactionReceipt): DecodedPurchase {
+export type PurchaseVerificationCode =
+  | "reverted"
+  | "wrong_contract"
+  | "no_event"
+  | "ambiguous_event"
+  | "not_in_contract"
+  | "event_mismatch";
+
+export class PurchaseVerificationError extends Error {
+  constructor(
+    readonly code: PurchaseVerificationCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "PurchaseVerificationError";
+  }
+}
+
+const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** A reverted transaction is never a successful listing change or payment. */
+export function assertReceiptSucceeded(receipt: TransactionReceipt): void {
+  if (receipt.status !== "success") {
+    throw new PurchaseVerificationError("reverted", `Arc transaction ${receipt.transactionHash} was reverted.`);
+  }
+}
+
+/**
+ * Pull the PurchaseCompleted log out of a receipt. Only logs emitted by the marketplace contract
+ * count: any contract can emit an event with the same signature.
+ */
+export function decodePurchaseReceipt(
+  receipt: TransactionReceipt,
+  marketplace: Address = requireMarketplaceAddress(),
+): DecodedPurchase {
+  assertReceiptSucceeded(receipt);
   const logs = parseEventLogs({
     abi: ARCIVE_MARKETPLACE_ABI,
     eventName: "PurchaseCompleted",
-    logs: receipt.logs,
+    logs: receipt.logs.filter((log) => sameAddress(log.address, marketplace)),
   });
-  if (logs.length === 0) throw new Error("No PurchaseCompleted event in receipt");
-  if (logs.length > 1) throw new Error("Multiple PurchaseCompleted events in receipt — ambiguous");
+  if (logs.length === 0) throw new PurchaseVerificationError("no_event", "No PurchaseCompleted event from the marketplace in this transaction.");
+  if (logs.length > 1) throw new PurchaseVerificationError("ambiguous_event", "Multiple PurchaseCompleted events in one transaction.");
   const args = logs[0].args;
   return {
     purchaseId: args.purchaseId,
@@ -291,13 +328,85 @@ export function decodePurchaseReceipt(receipt: TransactionReceipt): DecodedPurch
   };
 }
 
-/** Pull the ListingCreated log out of a receipt. */
-export function decodeListingCreatedReceipt(receipt: TransactionReceipt): { listingId: bigint; seller: Address } {
+/** Pull the ListingCreated log (from the marketplace only) out of a receipt. */
+export function decodeListingCreatedReceipt(
+  receipt: TransactionReceipt,
+  marketplace: Address = requireMarketplaceAddress(),
+): { listingId: bigint; seller: Address } {
+  assertReceiptSucceeded(receipt);
   const logs = parseEventLogs({
     abi: ARCIVE_MARKETPLACE_ABI,
     eventName: "ListingCreated",
-    logs: receipt.logs,
+    logs: receipt.logs.filter((log) => sameAddress(log.address, marketplace)),
   });
-  if (logs.length === 0) throw new Error("No ListingCreated event in receipt");
+  if (logs.length !== 1) throw new PurchaseVerificationError("no_event", "Expected exactly one ListingCreated event from the marketplace.");
   return { listingId: logs[0].args.listingId, seller: logs[0].args.seller };
+}
+
+export type VerifiedPurchase = {
+  arcTxHash: Hex;
+  blockNumber: bigint;
+  marketplace: Address;
+  /** Read back from the contract's storage, not only from the event. */
+  purchase: Purchase;
+};
+
+/**
+ * The one way ARCIVE decides an Arc payment happened: the receipt succeeded, the transaction called
+ * the configured marketplace, the marketplace emitted exactly one PurchaseCompleted, and the
+ * contract's own `getPurchase` record agrees with that event.
+ */
+export async function verifyPurchaseOnChain(
+  arcTxHash: Hex,
+  deps: { client?: PublicClient; marketplace?: Address } = {},
+): Promise<VerifiedPurchase> {
+  const client = deps.client ?? getArcPublicClient();
+  const marketplace = deps.marketplace ?? requireMarketplaceAddress();
+  const receipt = await client.getTransactionReceipt({ hash: arcTxHash });
+  assertReceiptSucceeded(receipt);
+  if (!receipt.to || !sameAddress(receipt.to, marketplace)) {
+    throw new PurchaseVerificationError("wrong_contract", `Transaction called ${receipt.to ?? "no contract"}, not the ARCIVE marketplace.`);
+  }
+  const event = decodePurchaseReceipt(receipt, marketplace);
+
+  let stored: Purchase;
+  try {
+    const raw = await client.readContract({
+      address: marketplace,
+      abi: ARCIVE_MARKETPLACE_ABI,
+      functionName: "getPurchase",
+      args: [event.purchaseId],
+    });
+    stored = {
+      purchaseId: event.purchaseId,
+      listingId: raw.listingId,
+      buyer: raw.buyer,
+      seller: raw.seller,
+      price: raw.price,
+      protocolFee: raw.protocolFee,
+      purchasedAt: new Date(Number(raw.purchasedAt) * 1_000),
+      contentDigest: raw.contentDigest,
+      morseEntry: raw.morseEntry,
+    };
+  } catch {
+    throw new PurchaseVerificationError("not_in_contract", `Purchase #${event.purchaseId} is not recorded by the marketplace contract.`);
+  }
+
+  const mismatch =
+    stored.listingId !== event.listingId ||
+    !sameAddress(stored.buyer, event.buyer) ||
+    !sameAddress(stored.seller, event.seller) ||
+    stored.price !== event.price ||
+    stored.protocolFee !== event.protocolFee ||
+    stored.morseEntry.toLowerCase() !== event.morseEntry.toLowerCase() ||
+    stored.contentDigest.toLowerCase() !== event.contentDigest.toLowerCase();
+  if (mismatch) {
+    throw new PurchaseVerificationError("event_mismatch", "The purchase event does not match the contract's stored purchase record.");
+  }
+  return { arcTxHash, blockNumber: receipt.blockNumber, marketplace, purchase: stored };
+}
+
+/** The on-chain commitment a listing stores for its Morse file: keccak256 of the normalized object id. */
+export function morseEntryCommitment(morseFileId: string): Hex {
+  return keccak256(toBytes(normalizeSuiObjectId(morseFileId)));
 }

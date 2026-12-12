@@ -1,5 +1,5 @@
 /**
- * Unified activity timeline across Arc, Sui, and local ARCIVE state.
+ * Activity timeline across Arc and local ARCIVE state.
  *
  * Every event carries a `source` tag so the UI can draw the on/off-chain boundary clearly. Local
  * events are never presented as blockchain transactions in the UI.
@@ -16,6 +16,8 @@ export type ActivityKind =
   | "listing-deactivated"
   | "purchase-completed"
   | "payment-settled"
+  // Cross-chain status tracked by the app
+  | "access-status"
   // Sui / Morse
   | "file-registered"
   | "recipient-added"
@@ -38,6 +40,7 @@ export const KIND_CATEGORY: Record<ActivityKind, ActivityCategory> = {
   "listing-deactivated": "payments",
   "purchase-completed": "payments",
   "payment-settled": "payments",
+  "access-status": "access",
   "file-registered": "storage",
   "recipient-added": "sharing",
   "recipient-removed": "sharing",
@@ -60,8 +63,12 @@ export type ActivityEvent = {
   title: string;
   /** Detail shown on hover / expand. */
   detail?: string;
-  /** Unix millis. */
-  at: number;
+  /** Unix millis. For Arc events, the block time; null when it could not be read. */
+  at: number | null;
+  /** Arc block number, for chain events. */
+  blockNumber?: string;
+  /** The connected user's side of a payment or listing event. */
+  role?: "buyer" | "seller";
   /** Optional on-chain references. */
   arcTxHash?: `0x${string}`;
   suiTxDigest?: string;
@@ -72,6 +79,8 @@ export type ActivityEvent = {
   arciveFileId?: string;
   /** Amount in native 18-decimal USDC wei, when applicable. */
   amountWei?: string;
+  /** Protocol fee of a purchase, in native USDC wei. */
+  protocolFeeWei?: string;
   /** Status snapshot, when applicable. */
   status?: "ok" | "failed" | "pending";
 };

@@ -1,67 +1,77 @@
-"use client";
-
 /**
- * Dashboard analytics.
- *
- * Every number is computed from a specific source — either the local file index or the local
- * purchase store. The overview card next to a number names that source. None of these numbers
- * are maintained by a frontend counter; they are derived every render.
+ * Activity analytics. Each figure says where it comes from:
+ *   - Payments: PurchaseCompleted events read from Arc in the scanned block window. Amounts come
+ *     from the chain event, never from the app's local purchase records.
+ *   - Storage: this browser's file index (what was uploaded from here or recovered from chain).
+ *   - Access: purchase status tracked in this browser.
  */
 
-import { readFileIndex } from "@/lib/storage/file-index";
-import { listPurchases } from "@/lib/arc/purchase-store";
-import { getNetworkConfig, type NetworkTier } from "@/lib/config/networks";
+import type { ActivityEvent } from "@/lib/activity/types";
+import type { PurchaseRecord } from "@/lib/arc/purchase-store";
+import type { ArciveFileRecord } from "@/lib/storage/types";
 
 export type Analytics = {
-  tier: NetworkTier;
-  files: {
-    count: number;
-    availableCount: number;
-    expiredCount: number;
-    cumulativeBytes: number;
-    activeShares: number;
-  };
   payments: {
-    purchaseCount: number;
-    totalPaidWei: bigint;
-    totalEarnedWei: bigint;
-    pendingBuyerCount: number;
-    pendingSellerCount: number;
+    /** Sales and purchases found on Arc in the scanned window. */
+    salesCount: number;
+    purchasesCount: number;
+    /** Seller proceeds: price minus protocol fee, summed over sales. */
+    earnedWei: bigint;
+    paidWei: bigint;
+  };
+  storage: {
+    files: number;
+    encryptedFiles: number;
+    /** Sum of plaintext sizes of files not in the trash. */
+    bytes: number;
+    /** Encrypted files the index records as shared with at least one recipient. */
+    sharedFiles: number;
+  };
+  access: {
+    awaitingSellerAction: number;
+    awaitingAccess: number;
   };
 };
 
+const sellerWaiting: readonly PurchaseRecord["state"][] = ["payment_confirmed", "access_pending", "authorization_failed"];
+const buyerWaiting: readonly PurchaseRecord["state"][] = ["payment_confirmed", "access_pending", "authorization_submitted", "authorization_failed"];
+
 export function computeAnalytics(args: {
-  arcAddress: `0x${string}` | null;
-  suiAddress: string | null;
+  events: readonly ActivityEvent[];
+  files: readonly ArciveFileRecord[];
+  bought: readonly PurchaseRecord[];
+  sold: readonly PurchaseRecord[];
 }): Analytics {
-  const tier = getNetworkConfig().arc.tier;
-  const index = args.suiAddress ? readFileIndex(tier, args.suiAddress) : null;
-  const buyer = args.arcAddress ? listPurchases("buyer", args.arcAddress) : [];
-  const seller = args.arcAddress ? listPurchases("seller", args.arcAddress) : [];
+  const chainPurchases = args.events.filter((e) => e.source === "arc-chain" && e.kind === "purchase-completed");
+  const seen = new Set<string>();
+  const unique = chainPurchases.filter((e) => {
+    const key = `${e.arcTxHash}:${e.purchaseId}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const sales = unique.filter((e) => e.role === "seller");
+  const purchases = unique.filter((e) => e.role === "buyer");
+  const amount = (e: ActivityEvent) => BigInt(e.amountWei ?? "0");
+  const fee = (e: ActivityEvent) => BigInt(e.protocolFeeWei ?? "0");
 
-  const files = (index?.files ?? []).filter((f) => !f.trashedAt);
-  const availableCount = files.filter((f) => f.availability === "available" || f.availability === "expiring").length;
-  const expiredCount = files.filter((f) => f.availability === "expired").length;
-  // Cumulative plaintext bytes, not "currently stored". Expired blobs' bytes still count in the
-  // cumulative total.
-  const cumulativeBytes = files.reduce((sum, f) => sum + (Number.isFinite(f.size) ? f.size : 0), 0);
-  // Active shares = encrypted files whose on-chain recipients list is non-empty.
-  const activeShares = files.filter((f) => f.encryption === "seal" && (f.recipients?.length ?? 0) > 0).length;
-
-  const sumWei = (list: typeof buyer) =>
-    list
-      .filter((p) => p.state === "access_granted" || p.state === "completed" || p.state === "payment_confirmed")
-      .reduce((acc, p) => acc + (p.priceWei && p.priceWei !== "0" ? BigInt(p.priceWei) : 0n), 0n);
-
+  const live = args.files.filter((f) => !f.trashedAt);
   return {
-    tier,
-    files: { count: files.length, availableCount, expiredCount, cumulativeBytes, activeShares },
     payments: {
-      purchaseCount: buyer.length,
-      totalPaidWei: sumWei(buyer),
-      totalEarnedWei: sumWei(seller),
-      pendingBuyerCount: buyer.filter((p) => p.state !== "completed" && p.state !== "access_granted" && p.state !== "payment_failed").length,
-      pendingSellerCount: seller.filter((p) => p.state === "payment_confirmed" || p.state === "access_pending" || p.state === "authorization_failed").length,
+      salesCount: sales.length,
+      purchasesCount: purchases.length,
+      earnedWei: sales.reduce((sum, e) => sum + amount(e) - fee(e), 0n),
+      paidWei: purchases.reduce((sum, e) => sum + amount(e), 0n),
+    },
+    storage: {
+      files: live.length,
+      encryptedFiles: live.filter((f) => f.encryption === "seal").length,
+      bytes: live.reduce((sum, f) => sum + (Number.isFinite(f.size) ? f.size : 0), 0),
+      sharedFiles: live.filter((f) => f.encryption === "seal" && (f.recipients?.length ?? 0) > 0).length,
+    },
+    access: {
+      awaitingSellerAction: args.sold.filter((p) => sellerWaiting.includes(p.state)).length,
+      awaitingAccess: args.bought.filter((p) => buyerWaiting.includes(p.state)).length,
     },
   };
 }

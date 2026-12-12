@@ -96,6 +96,8 @@ html.dark {
   --primary: 243 75% 62%;
   --primary-foreground: 220 15% 98%;
   --primary-muted: 243 55% 24%;
+  /* Brand color for text on dark surfaces: lighter than --primary so it reaches 4.5:1 (WCAG AA). */
+  --primary-text: 243 95% 80%;
   --violet: 268 85% 72%;
 
   /* Secondary surfaces for chips, inert buttons. */
@@ -144,6 +146,7 @@ html.light {
   --primary: 243 70% 55%;
   --primary-foreground: 220 15% 98%;
   --primary-muted: 243 80% 92%;
+  --primary-text: 243 70% 55%;
   --violet: 268 70% 52%;
 
   --secondary: 220 20% 95%;
@@ -155,9 +158,10 @@ html.light {
   --accent: 243 70% 55%;
   --accent-foreground: 220 15% 98%;
 
-  --success: 150 55% 36%;
+  /* Dark enough for 4.5:1 text on white and on their own 10% tints (WCAG AA). */
+  --success: 150 60% 27%;
   --success-foreground: 150 30% 98%;
-  --warning: 32 88% 48%;
+  --warning: 30 90% 33%;
   --warning-foreground: 32 40% 98%;
   --destructive: 0 72% 50%;
   --destructive-foreground: 0 20% 98%;
@@ -366,5 +370,20 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .arc-enter {
     animation: none;
+  }
+}
+
+/* Unlayered so it takes precedence over the Tailwind utility: brand-colored text uses the
+   contrast-safe shade in each theme, while buttons keep --primary as their background. */
+.text-primary {
+  color: hsl(var(--primary-text));
+}
+
+/* Visible keyboard focus everywhere. In the base layer, so components that style their own focus
+   state with utilities keep it. */
+@layer base {
+  :where(a[href], button, [role="button"], summary, select, input[type="checkbox"], [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
   }
 }

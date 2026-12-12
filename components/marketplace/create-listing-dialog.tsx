@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import type { ListingCategory } from "@/lib/arc/listing-metadata";
 import { putListingMetadata } from "@/lib/arc/listing-metadata";
-import { StorageNetwork } from "@/lib/arc/marketplace";
+import { morseEntryCommitment, StorageNetwork } from "@/lib/arc/marketplace";
 import { useCreateListing } from "@/lib/arc/use-marketplace";
 import { evaluateMarketplaceCapabilities } from "@/lib/arc/marketplace-capabilities";
 import { arcTxExplorerUrl } from "@/lib/arc/transactions";
@@ -37,7 +37,8 @@ export function CreateListingDialog({
   const tier = getNetworkConfig().arc.tier;
   const { state, create } = useCreateListing();
 
-  const [title, setTitle] = React.useState(file.name);
+  // Never prefill the private filename: a listing title is meant to be shown to buyers.
+  const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [category, setCategory] = React.useState<ListingCategory>("document");
   const [priceText, setPriceText] = React.useState("");
@@ -58,7 +59,7 @@ export function CreateListingDialog({
       if (!ok) return;
     }
     const contentDigest = keccak256(toBytes(file.walrusBlobId));
-    const morseEntry = keccak256(toBytes(file.morseFileId));
+    const morseEntry = morseEntryCommitment(file.morseFileId);
     try {
       const result = await create({
         priceWei,
@@ -114,7 +115,13 @@ export function CreateListingDialog({
 
         <label className="flex flex-col gap-1 text-xs">
           <span className="font-medium text-foreground">Title</span>
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} />
+          <Input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            maxLength={120}
+            placeholder="Public title shown to buyers (not the file name)"
+            aria-label="Listing title"
+          />
         </label>
 
         <label className="flex flex-col gap-1 text-xs">

@@ -37,6 +37,17 @@ function isView(value: string | null): value is DriveView {
   return value !== null && (DRIVE_VIEWS as readonly string[]).includes(value);
 }
 
+let capturedClaim: string | null | undefined;
+/** Reads `#claim=…` once per page load and keeps it, so removing it from the URL does not lose it. */
+function readClaimFragmentOnce(): string | null {
+  if (capturedClaim === undefined) {
+    const match = window.location.hash.match(/^#claim=([^&]+)/);
+    capturedClaim = match ? decodeURIComponent(match[1]) : null;
+  }
+  return capturedClaim;
+}
+const noopSubscribe = () => () => undefined;
+
 export default function DashboardPage() {
   const account = useCurrentAccount();
   const engine = useStorageEngine();
@@ -55,6 +66,15 @@ export default function DashboardPage() {
     },
     [params, pathname, router],
   );
+
+  // Access claims arrive in the fragment (#claim=…), which never reaches the server. Read it once,
+  // then drop it from the address bar so it is not kept in history or shared by accident.
+  const pendingClaim = React.useSyncExternalStore(noopSubscribe, readClaimFragmentOnce, () => null);
+  React.useEffect(() => {
+    if (pendingClaim && window.location.hash.startsWith("#claim=")) {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+    }
+  }, [pendingClaim]);
 
   // Seal sessions belong to one wallet: forget them whenever the Sui account changes.
   const address = account?.address ?? null;
@@ -86,7 +106,7 @@ export default function DashboardPage() {
           {currentView === "shared" ? <SharedView /> : null}
           {currentView === "marketplace" ? <MarketplaceView /> : null}
           {currentView === "purchases" ? <PurchasesView /> : null}
-          {currentView === "sales" ? <SalesView pendingClaim={params.get("claim")} /> : null}
+          {currentView === "sales" ? <SalesView pendingClaim={pendingClaim ?? params.get("claim")} /> : null}
           {currentView === "trash" ? <TrashView /> : null}
           {currentView === "network" ? <NetworkPanel /> : null}
           {currentView === "legacy" ? <LegacyView /> : null}

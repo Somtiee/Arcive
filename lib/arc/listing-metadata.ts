@@ -153,7 +153,10 @@ export function useListingMetadataList(tier: NetworkTier, seller: string | null)
       listeners.set(k, set);
       return () => set.delete(listener);
     },
-    () => (seller ? read(tier, seller).items : []),
-    () => [],
+    () => (seller ? read(tier, seller).items : NO_METADATA),
+    () => NO_METADATA,
   );
 }
+
+/** A stable empty snapshot for useSyncExternalStore. */
+const NO_METADATA: ReturnType<typeof read>["items"] = [];

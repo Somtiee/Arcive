@@ -15,12 +15,13 @@ import { useSignAccessClaim } from "@/lib/arc/use-access-claim";
 import { encodeSignedClaim, buildClaimShareUrl } from "@/lib/arc/access-claim";
 import type { DiscoveredListing } from "@/lib/arc/listing-discovery";
 import type { ListingMetadata } from "@/lib/arc/listing-metadata";
-import { readListing } from "@/lib/arc/marketplace";
+import { readListing, type Purchase } from "@/lib/arc/marketplace";
 import { formatUsdcDisplay } from "@/lib/arc/payments";
 import { usePurchaseListing } from "@/lib/arc/use-marketplace";
 import {
   buildPurchaseKey,
   putPurchase,
+  removePurchase,
   transitionPurchase,
   type PurchaseRecord,
 } from "@/lib/arc/purchase-store";
@@ -31,8 +32,8 @@ import { useActiveProfile } from "@/lib/profile/use-profile";
 import { shortenAddress } from "@/lib/utils";
 
 /**
- * Buyer-facing detail + purchase flow. On successful purchase, the user is prompted to sign an
- * access claim with their Sui wallet, which they hand to the seller via a URL.
+ * Buyer-facing detail + purchase flow. After a payment verified on Arc, the buyer signs an access
+ * claim with their Sui wallet and the paying Arc wallet, and hands it to the seller via a URL.
  */
 export function ListingDetailDialog({
   listing,
@@ -53,6 +54,7 @@ export function ListingDetailDialog({
   const { state, purchase, reset } = usePurchaseListing();
   const signClaim = useSignAccessClaim();
   const [signedPayload, setSignedPayload] = React.useState<string | null>(null);
+  const [confirmed, setConfirmed] = React.useState<(Purchase & { hash: `0x${string}` }) | null>(null);
   const [signing, setSigning] = React.useState(false);
 
   const title = meta?.title || `Listing #${listing.listingId.toString()}`;
@@ -95,35 +97,37 @@ export function ListingDetailDialog({
 
     try {
       const result = await purchase(listing.listingId, fresh.price);
-      const hash = state.status === "success" ? state.hash : undefined;
-      const txHash = hash ?? ("" as `0x${string}`);
-      // Finalise the local record with the real purchaseId and tx hash.
-      const finalKey = buildPurchaseKey(tier, listing.listingId.toString(), txHash || null, arcAddress);
+      // `result` was verified against the receipt, the marketplace's event and its stored record.
       putPurchase("buyer", arcAddress, {
         ...base,
-        key: finalKey,
+        key: buildPurchaseKey(tier, result.listingId.toString(), result.hash, arcAddress),
         purchaseId: result.purchaseId.toString(),
-        arcTxHash: txHash || null,
+        arcTxHash: result.hash,
+        priceWei: result.price.toString(),
         state: "payment_confirmed",
-        history: [...base.history, { at: Date.now(), state: "payment_submitted" }, { at: Date.now(), state: "payment_confirmed" }],
+        history: [
+          ...base.history,
+          { at: Date.now(), state: "payment_submitted" },
+          { at: Date.now(), state: "payment_confirmed", note: "Verified on Arc." },
+        ],
       });
+      removePurchase("buyer", arcAddress, draftKey);
+      setConfirmed(result);
       toast.success("Payment confirmed on Arc.");
     } catch (err) {
-      const draft = buildPurchaseKey(tier, listing.listingId.toString(), null, arcAddress);
-      transitionPurchase("buyer", arcAddress, draft, "payment_failed", undefined, err instanceof Error ? err.message : "Payment failed");
+      transitionPurchase("buyer", arcAddress, draftKey, "payment_failed", undefined, err instanceof Error ? err.message : "Payment failed");
       // state.error renders below.
     }
   }
 
   async function doSignClaim() {
-    if (!arcAddress) return;
-    if (state.status !== "success") return;
+    if (!arcAddress || !confirmed) return;
     try {
       setSigning(true);
       const signed = await signClaim({
-        purchaseId: state.result.purchaseId,
-        listingId: listing.listingId,
-        arcTxHash: state.hash,
+        purchaseId: confirmed.purchaseId,
+        listingId: confirmed.listingId,
+        arcTxHash: confirmed.hash,
       });
       const encoded = encodeSignedClaim(signed);
       setSignedPayload(encoded);
@@ -135,7 +139,7 @@ export function ListingDetailDialog({
       } catch {
         toast.success("Access claim ready. Copy the URL below.");
       }
-      const key = buildPurchaseKey(tier, listing.listingId.toString(), state.hash, arcAddress);
+      const key = buildPurchaseKey(tier, confirmed.listingId.toString(), confirmed.hash, arcAddress);
       transitionPurchase("buyer", arcAddress, key, "access_pending", undefined, "Signed access claim ready for seller.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not sign access claim.");
@@ -228,11 +232,12 @@ export function ListingDetailDialog({
           <AccessClaimShared encoded={signedPayload} />
         ) : (
           <div className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3">
-            <p className="text-sm text-foreground">Payment confirmed on Arc. Next: prove your Sui wallet.</p>
+            <p className="text-sm text-foreground">Payment confirmed on Arc. Access is not granted yet.</p>
             <p className="text-xs text-muted-foreground">
-              Sign a message with your linked Sui wallet to prove you own{" "}
-              <code className="font-mono">{shortenAddress(profile?.linkedSui?.address ?? "", 6)}</code>. The
-              seller verifies this signature and authorises that Sui address on Morse.
+              Sign the access claim twice: once with your linked Sui wallet{" "}
+              <code className="font-mono">{shortenAddress(profile?.linkedSui?.address ?? "", 6)}</code> and once
+              with the Arc wallet that paid. The seller checks both signatures against the Arc purchase, then
+              adds that Sui address as a Morse recipient in a separate Sui transaction.
             </p>
             <div className="flex items-center justify-between gap-3">
               <Button onClick={doSignClaim} disabled={signing}>
@@ -267,12 +272,12 @@ function KV({ label, children }: { label: string; children: React.ReactNode }) {
 }
 
 function AccessClaimShared({ encoded }: { encoded: string }) {
-  const url = typeof window === "undefined" ? "" : `${window.location.origin}/dashboard?view=sales&claim=${encoded}`;
+  const url = typeof window === "undefined" ? "" : buildClaimShareUrl(window.location.origin, encoded);
   return (
     <div className="flex flex-col gap-2 rounded-md border border-emerald-600/30 bg-emerald-600/10 p-3 text-xs">
       <p className="text-sm font-semibold text-foreground">Access claim ready</p>
       <p className="text-muted-foreground">
-        Send this URL to the seller. The claim contains your signed Sui address; nothing confidential leaves your browser.
+        Send this link to the seller. It links your Arc and Sui addresses, signed by both wallets. It contains no keys or file data.
       </p>
       <code className="block truncate rounded-md border border-border bg-surface p-2 font-mono">{url}</code>
       <div className="flex gap-2">

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { getNetworkConfig } from "@/lib/config/networks";
+import { MAX_UPLOAD_BYTES } from "@/lib/storage/validation";
 
 // Fetching blobs server-side avoids browser CORS limits and lets us fail over between the configured
 // Walrus aggregators when one is slow or returns 503. The proxy is not trusted for integrity: the
@@ -16,6 +17,38 @@ const FETCH_TIMEOUT_MS = 45_000;
 const MAX_PASSES = 2;
 const RETRY_DELAY_MS = 800;
 const BLOB_ID_PATTERN = /^[A-Za-z0-9_-]{20,100}$/;
+// ARCIVE never stores more than MAX_UPLOAD_BYTES of plaintext; allow room for the envelope header
+// and Seal overhead. Anything larger is not an ARCIVE blob and is not relayed.
+const MAX_BLOB_BYTES = MAX_UPLOAD_BYTES + 8 * 1024 * 1024;
+
+class TooLargeError extends Error {}
+
+/** Reads a response body, aborting as soon as it exceeds the cap. */
+async function readCapped(response: Response, cap: number): Promise<Uint8Array> {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > cap) throw new TooLargeError();
+  if (!response.body) return new Uint8Array(await response.arrayBuffer());
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > cap) {
+      await reader.cancel().catch(() => undefined);
+      throw new TooLargeError();
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
 
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -48,12 +81,13 @@ export async function GET(request: NextRequest) {
         });
 
         if (upstream.ok) {
-          const buffer = await upstream.arrayBuffer();
           if (looksLikeErrorBody(upstream.headers.get("content-type"))) {
-            // False-positive 200 from a flaky aggregator — keep trying others.
+            // False-positive 200 from a flaky aggregator: keep trying others.
+            await upstream.body?.cancel().catch(() => undefined);
             continue;
           }
-          return new NextResponse(buffer, {
+          const bytes = await readCapped(upstream, MAX_BLOB_BYTES);
+          return new NextResponse(bytes as unknown as BodyInit, {
             status: 200,
             headers: {
               "content-type": "application/octet-stream",
@@ -66,8 +100,11 @@ export async function GET(request: NextRequest) {
         if (upstream.status === 404) {
           sawNotFound = true;
         }
-      } catch {
-        // Network/timeout — try the next aggregator.
+      } catch (err) {
+        if (err instanceof TooLargeError) {
+          return NextResponse.json({ error: "Blob is larger than any ARCIVE file and was not relayed." }, { status: 413 });
+        }
+        // Network/timeout: try the next aggregator.
       }
     }
 

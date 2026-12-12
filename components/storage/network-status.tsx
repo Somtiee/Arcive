@@ -111,7 +111,7 @@ export function NetworkPanel() {
           <CapabilityRow title="Recipient sharing" capability={capabilities.recipientSharing} />
           <div className="flex items-center justify-between pt-3 text-xs text-muted-foreground">
             <span>Last checked: {formatDateTime(capabilities.checkedAt)}</span>
-            <button type="button" className="text-primary hover:underline disabled:opacity-50" disabled={isFetching} onClick={() => refetch()}>
+            <button type="button" className="inline-flex min-h-8 items-center px-1 text-primary hover:underline disabled:opacity-50" disabled={isFetching} onClick={() => refetch()}>
               {isFetching ? "Checking..." : "Check again"}
             </button>
           </div>

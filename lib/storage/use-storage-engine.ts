@@ -12,6 +12,7 @@ import { getSuiClient } from "@/lib/sui/client";
 
 import { MorseStorageAdapter } from "./morse-adapter";
 import { getStorageProfile } from "./profile";
+import { StorageError } from "./errors";
 import { checkReadiness } from "./readiness";
 import { getSealSession, peekSealSession } from "./seal-session";
 import { BytesSigningWalletAdapter } from "./wallet-adapter";
@@ -51,11 +52,18 @@ export function useStorageEngine() {
       if (!account) throw new Error("Connect your Sui wallet first.");
       const chain = profile.walletChain;
 
+      // Reads work for any connected Sui account, but nothing is signed for storage unless the
+      // connected wallets pass every readiness check (linked + verified Sui, matching networks).
+      const assertReady = () => {
+        if (!readiness.ready) throw new StorageError("validation", readiness.issues[0]?.message ?? "Wallets are not ready.");
+      };
       const signBuiltBytes = async (bytes: Uint8Array, action: string) => {
+        assertReady();
         onWalletPrompt?.({ action });
         return signTransaction({ transaction: toBase64(bytes), account, chain });
       };
       const signPersonal = async (message: Uint8Array, action: string) => {
+        assertReady();
         onWalletPrompt?.({ action });
         return signPersonalMessage({ message, account, chain });
       };
@@ -91,7 +99,7 @@ export function useStorageEngine() {
         fetchBlob: fetchBlobViaProxy,
       });
     },
-    [account, profile, suiClient, signTransaction, signPersonalMessage],
+    [account, profile, suiClient, readiness, signTransaction, signPersonalMessage],
   );
 
   /** A Seal session for decrypting, prompting the wallet once if there is none. */

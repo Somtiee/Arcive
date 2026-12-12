@@ -15,8 +15,8 @@ import type { Address, Hex, TransactionReceipt } from "viem";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
 import {
+  assertReceiptSucceeded,
   decodeListingCreatedReceipt,
-  decodePurchaseReceipt,
   prepareCreateListing,
   prepareDeactivateListing,
   preparePurchase,
@@ -25,6 +25,7 @@ import {
   readListing,
   readPurchase,
   readSellerHistory,
+  verifyPurchaseOnChain,
   type CreateListingInput,
   type Listing,
   type Purchase,
@@ -165,6 +166,7 @@ export function useUpdateListing() {
         const receipt = publicClient
           ? await publicClient.waitForTransactionReceipt({ hash })
           : await waitForArcReceipt(hash);
+        assertReceiptSucceeded(receipt);
         setState({ status: "success", hash, receipt, result: null });
       } catch (err) {
         const classified = classifyArcError(err);
@@ -206,6 +208,7 @@ export function useDeactivateListing() {
         const receipt = publicClient
           ? await publicClient.waitForTransactionReceipt({ hash })
           : await waitForArcReceipt(hash);
+        assertReceiptSucceeded(receipt);
         setState({ status: "success", hash, receipt, result: null });
       } catch (err) {
         const classified = classifyArcError(err);
@@ -219,7 +222,8 @@ export function useDeactivateListing() {
   return { state, deactivate, reset: () => setState({ status: "idle" }) };
 }
 
-type PurchaseResult = ReturnType<typeof decodePurchaseReceipt>;
+/** A purchase verified against the receipt, the emitting contract and its stored record. */
+type PurchaseResult = Purchase & { hash: Hex };
 
 export function usePurchaseListing() {
   const chainId = useChainId();
@@ -250,7 +254,9 @@ export function usePurchaseListing() {
         const receipt = publicClient
           ? await publicClient.waitForTransactionReceipt({ hash })
           : await waitForArcReceipt(hash);
-        const result = decodePurchaseReceipt(receipt);
+        assertReceiptSucceeded(receipt);
+        const verified = await verifyPurchaseOnChain(hash);
+        const result: PurchaseResult = { ...verified.purchase, hash };
         setState({ status: "success", hash, receipt, result });
         return result;
       } catch (err) {

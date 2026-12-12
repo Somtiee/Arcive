@@ -123,8 +123,20 @@ if (typeof window !== "undefined") {
   });
 }
 
+const sortedCache = new WeakMap<Store, PurchaseRecord[]>();
+
+/**
+ * Newest first. The result is cached per store snapshot, so repeated calls return the same array
+ * until the store changes (useSyncExternalStore requires a stable snapshot).
+ */
 export function listPurchases(role: "buyer" | "seller", address: string): PurchaseRecord[] {
-  return read(role, address).items.slice().sort((a, b) => b.updatedAt - a.updatedAt);
+  const store = read(role, address);
+  let sorted = sortedCache.get(store);
+  if (!sorted) {
+    sorted = store.items.slice().sort((a, b) => b.updatedAt - a.updatedAt);
+    sortedCache.set(store, sorted);
+  }
+  return sorted;
 }
 
 export function getPurchase(role: "buyer" | "seller", address: string, key: string): PurchaseRecord | null {
@@ -133,16 +145,59 @@ export function getPurchase(role: "buyer" | "seller", address: string, key: stri
 
 export function buildPurchaseKey(tier: NetworkTier, listingId: string, arcTxHash: string | null, buyer: string) {
   // When the tx hash is unknown (very early draft state) fall back to buyer+listing to avoid
-  // collisions across buyers' drafts. Once the hash is known, `putPurchase` replaces the record.
+  // collisions across buyers' drafts. Once the hash is known the draft is replaced (see finalizeDraft).
   return arcTxHash ? `${tier}:${listingId}:${arcTxHash.toLowerCase()}` : `${tier}:${listingId}:draft:${buyer.toLowerCase()}`;
 }
 
-export function putPurchase(role: "buyer" | "seller", address: string, record: PurchaseRecord) {
+/** Removes a draft once its confirmed record (keyed by tx hash) exists. */
+export function removePurchase(role: "buyer" | "seller", address: string, key: string) {
   const store = read(role, address);
-  const others = store.items.filter((i) => i.key !== record.key);
-  write(role, address, { version: VERSION, items: [{ ...record, updatedAt: Date.now() }, ...others] });
+  if (!store.items.some((i) => i.key === key)) return;
+  write(role, address, { version: VERSION, items: store.items.filter((i) => i.key !== key) });
 }
 
+const ALLOWED: Record<PurchaseState, readonly PurchaseState[]> = {
+  draft: ["awaiting_payment", "payment_failed"],
+  awaiting_payment: ["payment_submitted", "payment_confirmed", "payment_failed"],
+  payment_submitted: ["payment_confirmed", "payment_failed"],
+  payment_confirmed: ["access_pending", "authorization_submitted", "access_granted", "refund_pending", "expired"],
+  access_pending: ["authorization_submitted", "access_granted", "authorization_failed", "refund_pending", "expired"],
+  authorization_submitted: ["access_granted", "authorization_failed"],
+  authorization_failed: ["authorization_submitted", "access_granted", "refund_pending"],
+  access_granted: ["completed"],
+  payment_failed: ["awaiting_payment"],
+  refund_pending: ["refunded"],
+  completed: [],
+  refunded: [],
+  expired: [],
+};
+
+/** Whether the state machine allows moving from `from` to `to`. Staying put is always allowed. */
+export function canTransition(from: PurchaseState, to: PurchaseState): boolean {
+  return from === to || ALLOWED[from].includes(to);
+}
+
+/**
+ * Inserts or updates a record. An existing record never moves backwards: re-importing a claim for a
+ * purchase that already has access granted keeps the granted state.
+ */
+export function putPurchase(role: "buyer" | "seller", address: string, record: PurchaseRecord): PurchaseRecord {
+  const store = read(role, address);
+  const existing = store.items.find((i) => i.key === record.key);
+  if (existing && !canTransition(existing.state, record.state)) return existing;
+  const others = store.items.filter((i) => i.key !== record.key);
+  const history =
+    existing && existing.state !== record.state
+      ? [...existing.history, ...record.history.filter((h) => h.at > (existing.history.at(-1)?.at ?? 0))]
+      : existing
+        ? existing.history
+        : record.history;
+  const next = { ...existing, ...record, history, updatedAt: Date.now() };
+  write(role, address, { version: VERSION, items: [next, ...others] });
+  return next;
+}
+
+/** Moves a record to `nextState`. Returns null (and writes nothing) for an illegal transition. */
 export function transitionPurchase(
   role: "buyer" | "seller",
   address: string,
@@ -155,6 +210,7 @@ export function transitionPurchase(
   const idx = store.items.findIndex((i) => i.key === key);
   if (idx === -1) return null;
   const current = store.items[idx];
+  if (!canTransition(current.state, nextState)) return null;
   const next: PurchaseRecord = {
     ...current,
     ...patch,
@@ -178,10 +234,13 @@ export function usePurchases(role: "buyer" | "seller", address: string | null): 
       listeners.set(k, set);
       return () => set.delete(listener);
     },
-    () => (address ? listPurchases(role, address) : []),
-    () => [],
+    () => (address ? listPurchases(role, address) : NO_PURCHASES),
+    () => NO_PURCHASES,
   );
 }
+
+/** A stable empty snapshot: returning a fresh [] each call makes useSyncExternalStore loop forever. */
+const NO_PURCHASES: PurchaseRecord[] = [];
 
 /** States that still need the seller to act. */
 export const SELLER_ACTIONABLE_STATES: readonly PurchaseState[] = [
