@@ -21,9 +21,9 @@ function profileFor(tier: "testnet" | "mainnet") {
 }
 
 describe("network profiles", () => {
-  it("Hackathon Testnet uses Testnet everywhere and offers private storage", () => {
+  it("Testnet profile uses Testnet everywhere and offers private storage", () => {
     const profile = profileFor("testnet");
-    expect(profile.label).toBe("Hackathon Testnet");
+    expect(profile.label).toBe("Testnet");
     expect(profile.walletChain).toBe("sui:testnet");
     expect(profile.aggregatorUrl).toContain("testnet");
     expect(profile.uploadRelayUrl).toContain("testnet");
@@ -37,7 +37,7 @@ describe("network profiles", () => {
     expect(profile.walletChain).toBe("sui:mainnet");
     expect(profile.aggregatorUrl).toContain("mainnet");
     expect(profile.privateStorageSupported).toBe(false);
-    expect(profile.privateStorageUnsupportedReason).toMatch(/credentials/);
+    expect(profile.privateStorageUnsupportedReason).toMatch(/credential/);
     expect(profile.morse.sealKeyServers).toEqual([]);
     expect(JSON.stringify(profile)).not.toMatch(/apiKey/i);
   });

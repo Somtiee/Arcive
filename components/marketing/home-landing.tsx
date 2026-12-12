@@ -36,7 +36,7 @@ import { cn } from "@/lib/utils";
 
 const FACTS = [
   { value: "3", label: "Networks", detail: "Sui, Walrus and Arc, each shown separately" },
-  { value: "2", label: "Network profiles", detail: "Hackathon Testnet and Mainnet, never mixed" },
+  { value: "2", label: "Network profiles", detail: "Testnet and Mainnet, never mixed" },
   { value: "0", label: "Passwords", detail: "Your wallet is the account" },
   { value: "1", unit: "tx", label: "To share", detail: "Add any Sui address as a recipient" },
 ];
@@ -78,7 +78,7 @@ const STEPS: { title: string; body: string; icon: LucideIcon }[] = [
 const FAQ: { q: string; a: string }[] = [
   {
     q: "Are my files private?",
-    a: "On the Hackathon Testnet profile you can choose private: the file is encrypted with Seal in your browser before upload and only recipients you list can decrypt it. On Mainnet, private storage is off until Seal key-server credentials and an end-to-end Mainnet test are in place, so Mainnet uploads are public and the app labels them that way. Files from the old DecenDrive scheme are exposed and should be re-uploaded.",
+    a: "Yes, on Testnet (ARCIVE v1). Files are encrypted with Seal in your browser before upload, and only recipients you list can decrypt them. Private Mainnet storage arrives in v2, once the commercial Seal key-server credentials and server-side key proxy are in place; until then Mainnet uploads are public and the app labels them so.",
   },
   {
     q: "What does it cost to use ARCIVE?",
@@ -86,7 +86,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Which networks does ARCIVE run on?",
-    a: "Sui holds the Morse file records, Walrus holds the bytes, Seal handles encryption keys on Testnet, and Arc is your account. Each deployment runs one profile, Hackathon Testnet or Mainnet, and the app refuses wallets on the other network.",
+    a: "Sui holds the Morse file records, Walrus holds the bytes, Seal handles encryption keys, and Arc is your account. Each deployment runs one profile, Testnet or Mainnet, and the app refuses wallets on the other network.",
   },
   {
     q: "What happens if I lose my wallet?",

@@ -6,7 +6,7 @@ ARCIVE is a wallet-native drive where your file lives on Walrus, your access pol
 Sui through Seal, and anyone can pay you for a file on Arc with USDC. The payment and the
 access authorization are independent and both auditable on chain.
 
-Built for the ARC × WALRUS hackathon.
+ARCIVE v1 (Testnet) is live. Mainnet (v2) is in progress.
 
 ---
 
@@ -98,7 +98,7 @@ ARCIVE runs in one of two profiles, selected by `NEXT_PUBLIC_ARCIVE_NETWORK`.
 | **mainnet**  | Arc Mainnet   | Sui / Walrus Mainnet | Disabled (no validated Mainnet Seal credential) |
 
 If you do not set `NEXT_PUBLIC_ARCIVE_NETWORK` the app runs on Mainnet, and the demo flows
-are disabled. Set it to `testnet` for the hackathon demo.
+are disabled; those arrive with v2. Set it to `testnet` to run v1 end to end.
 
 Deployed Testnet contract (`ArciveMarketplace`):
 `0x6E4dB190Dc257FeF579C7a943224B3a6B8f85e39` on Arc chain id `5042002`.

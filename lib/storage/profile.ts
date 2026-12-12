@@ -5,11 +5,11 @@ import { getNetworkConfig, type ArciveNetworkConfig, type NetworkTier } from "@/
 /**
  * Storage network profiles. ARCIVE has two, and they never mix:
  *
- *   Hackathon Testnet: Arc Testnet + Sui Testnet + Walrus Testnet + Morse Testnet + Seal Testnet.
- *                      Private encrypted storage and recipient sharing.
- *   Mainnet:           Arc Mainnet + Sui Mainnet + Walrus Mainnet + Morse Mainnet.
- *                      Public storage only. Seal on Mainnet needs commercial key-server credentials,
- *                      and ARCIVE has no server-side key proxy, so private storage is not offered.
+ *   Testnet: Arc Testnet + Sui Testnet + Walrus Testnet + Morse Testnet + Seal Testnet.
+ *            Private encrypted storage and recipient sharing. ARCIVE v1 runs here.
+ *   Mainnet: Arc Mainnet + Sui Mainnet + Walrus Mainnet + Morse Mainnet.
+ *            Public storage only in v1. Mainnet private storage is scheduled for v2, once a
+ *            commercial Seal key-server credential and a server-side key proxy are in place.
  *
  * The profile follows the Sui tier, because every storage transaction executes on Sui. The Arc tier is
  * checked against it so an Arc Mainnet account can never drive Testnet storage (or the reverse) unless
@@ -43,8 +43,8 @@ export class NetworkMismatchError extends Error {
 }
 
 const MAINNET_PRIVATE_REASON =
-  "Seal on Mainnet requires commercial key-server credentials and a server-side key proxy. " +
-  "Neither is in place and no end-to-end encrypt/decrypt test has passed on Mainnet, so private storage is off.";
+  "Mainnet private storage is scheduled for ARCIVE v2. It requires a commercial Seal key-server " +
+  "credential and a server-side key proxy, which are in progress.";
 
 export function buildStorageProfile(config: ArciveNetworkConfig): StorageProfile {
   const tier = config.sui.tier;
@@ -53,7 +53,7 @@ export function buildStorageProfile(config: ArciveNetworkConfig): StorageProfile
   const morse = morseConfig({ network: tier, rpcUrl: config.sui.grpcUrl });
   return {
     tier,
-    label: tier === "testnet" ? "Hackathon Testnet" : "Mainnet",
+    label: tier === "testnet" ? "Testnet" : "Mainnet",
     shortLabel: tier === "testnet" ? "Testnet" : "Mainnet",
     morse,
     aggregatorUrl: config.walrus.aggregatorUrl,

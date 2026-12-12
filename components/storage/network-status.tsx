@@ -68,7 +68,7 @@ export function NetworkStatusChip({ className }: { className?: string }) {
         <DropdownMenuLabel className="px-0">{config.label}</DropdownMenuLabel>
         <p className="mb-2 text-xs text-muted-foreground">
           {testnet
-            ? "Hackathon Testnet profile: test tokens only, nothing here has real value."
+            ? "Testnet profile: test tokens only, nothing here has real value."
             : "Mainnet profile: uploads spend real SUI and WAL and every transaction needs your confirmation."}
         </p>
         <CapabilityRow title="Public upload" capability={capabilities.publicUpload} />
@@ -153,8 +153,8 @@ export function NetworkPanel() {
             <thead className="text-xs text-muted-foreground">
               <tr>
                 <th className="py-2 pr-4 font-medium" />
-                <th className={cn("py-2 pr-4 font-medium", profile.tier === "testnet" && "text-foreground")}>Hackathon Testnet</th>
-                <th className={cn("py-2 font-medium", profile.tier === "mainnet" && "text-foreground")}>Mainnet</th>
+                <th className={cn("py-2 pr-4 font-medium", profile.tier === "testnet" && "text-foreground")}>Testnet (v1)</th>
+                <th className={cn("py-2 font-medium", profile.tier === "mainnet" && "text-foreground")}>Mainnet (v2)</th>
               </tr>
             </thead>
             <tbody>
