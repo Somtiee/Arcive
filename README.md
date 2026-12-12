@@ -9,6 +9,13 @@ the buyer pays the creator on **Arc**. Every step leaves a record on chain, and 
 **Live on Arc Mainnet and Walrus Mainnet.** A real file was uploaded, listed and sold there on
 12 December 2026 (proof below).
 
+> **Private files on Mainnet are waiting on one thing: a Seal API key.**
+> Seal's Mainnet key servers need an API key, and ARCIVE does not have one yet. Until it does, private
+> (encrypted) files are switched off on Mainnet, and public files are live. Private files already work
+> end to end on **Testnet**, as long as Walrus Testnet is accepting uploads. Private files go live on
+> Mainnet as soon as we have the key. Details:
+> [Private files and the Seal API key](#private-files-and-the-seal-api-key).
+
 | | |
 |---|---|
 | Live app | **https://arcivev1.vercel.app** |
@@ -85,9 +92,41 @@ page re-ran every check against Arc, Sui and Walrus Mainnet, and each came back 
 |---|---|---|
 | Public files: upload, list, sell, download | Yes | **Yes, live** |
 | ARCIVE key and Wallet tab | Yes | Yes |
-| Private (Seal-encrypted) files and paid private access | Yes, end to end | Coming soon: needs Seal key-server access on Mainnet |
+| Private (Seal-encrypted) files and paid private access | Yes, end to end (needs Walrus Testnet to be accepting uploads) | **Not yet: waiting on a Seal Mainnet API key** |
 
 Arc and Sui always switch together. ARCIVE never pairs Arc Mainnet with Walrus Testnet.
+
+### Private files and the Seal API key
+
+**Why private files are off on Mainnet:** ARCIVE encrypts private files with Seal. Seal's key servers
+hold the decryption keys and release them only to authorised wallets. On Testnet those key servers are
+open to anyone. On Mainnet they need an **API key**, and ARCIVE does not have one yet. The Mainnet
+setup that Morse ships with lists no Seal key servers, so without a key there is nothing to encrypt
+against.
+
+So that nobody loses access to a file, ARCIVE does not upload a private file it could not decrypt
+later. On Mainnet:
+- The private upload option shows "coming soon".
+- Public files work fully: upload, list, sell and download.
+
+**What works today on Testnet:** the full private flow runs end to end on Testnet:
+1. Seal encrypts the file in the browser, and Walrus stores only the ciphertext.
+2. The creator lists the file on Arc, and the buyer pays in USDC.
+3. The seller authorises the buyer's Sui address on Morse, and Seal releases the key to that wallet
+   only. A wallet that was never authorised is refused.
+
+This needs Walrus Testnet to accept uploads. Walrus Testnet stopped accepting new uploads from about
+21:30 UTC on 11 December 2026. While it is down, private (and public) uploads on Testnet fail, but
+existing files can still be read. Switch to Testnet in the app (the network chip in the top bar) to
+try it when Walrus Testnet is up.
+
+**What happens when we get the key:** the app already has the place for it:
+1. The key goes in `SEAL_MAINNET_API_KEY`, a server-only variable that never reaches the browser.
+2. A small server-side proxy sends Seal requests with the key attached.
+3. We run the private flow end to end on Mainnet, then switch private files on.
+
+No change to the marketplace contract or the Morse integration is needed. Private files go live on
+Mainnet as soon as we have the key.
 
 ## Features
 
@@ -206,8 +245,8 @@ Decisions that shaped it:
 - **Nothing in between.** No ARCIVE server stores files, keys, payments or listings. The browser talks
   to Arc, Sui, Walrus and Seal directly. The only server routes are a Walrus read proxy and small
   network and capability helpers.
-- **Honest labels.** Public files say they are public. Mainnet shows private storage as "coming soon"
-  instead of pretending it works. Verification shows each check separately, not one green tick.
+- **Honest labels.** Public files say they are public. Until we have a Seal Mainnet API key, Mainnet shows
+  private storage as "coming soon" instead of pretending it works. Verification shows each check separately, not one green tick.
 - **No hard-coded guesses.** Package IDs, endpoints and storage prices come from authoritative
   configuration or the chain, per network.
 - **Recoverable by design.** Files, purchases, sales and the current ARCIVE key are all rediscovered
@@ -278,8 +317,10 @@ carries over from one network to the other.
 ARCIVE has had two internal reviews (`docs/SECURITY-FINDINGS.md`, `docs/FINAL-QA-REPORT.md`) and **no
 external audit**. Use small amounts. What matters most:
 
-- **Private files on Mainnet are not on yet.** They need Seal key-server access on Mainnet and a passing
-  Mainnet end-to-end test.
+- **Private files are off on Mainnet because ARCIVE has no Seal Mainnet API key yet.** They work end
+  to end on Testnet whenever Walrus Testnet is accepting uploads. They will be switched on for Mainnet
+  once we have a key and the private flow passes a Mainnet end-to-end test. See
+  [Private files and the Seal API key](#private-files-and-the-seal-api-key).
 - **The ARCIVE key is a hot wallet.** It exists in the browser tab while you use it. Anyone who gets
   your "ARCIVE key" signature controls the key, which is why the app warns before export and offers
   unlink and replace.
