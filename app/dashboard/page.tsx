@@ -8,6 +8,7 @@ import { OnboardingBanner } from "@/components/account/onboarding-banner";
 import { DRIVE_VIEW_LABEL, DRIVE_VIEWS, Sidebar, type DriveView } from "@/components/drive/sidebar";
 import { TopNavbar } from "@/components/drive/top-navbar";
 import { SettingsPanel } from "@/components/drive/views/SettingsPanel";
+import { WalletView } from "@/components/wallet/wallet-view";
 import { MarketplaceView } from "@/components/marketplace/marketplace-view";
 import { PurchasesView } from "@/components/marketplace/purchases-view";
 import { SalesView } from "@/components/marketplace/sales-view";
@@ -30,6 +31,7 @@ const VIEW_DESCRIPTIONS: Record<DriveView, string> = {
   trash: "Files hidden from My files. They stay stored until you delete them permanently.",
   network: "The active network profile and which storage capabilities passed their live checks.",
   legacy: "Files from the old DecenDrive scheme. They are exposed and are shown read-only.",
+  wallet: "Your ARCIVE key: receive and send SUI and WAL, export it, unlink it or replace it.",
   settings: "Appearance, network and wallet settings.",
 };
 
@@ -110,6 +112,7 @@ export default function DashboardPage() {
           {currentView === "trash" ? <TrashView /> : null}
           {currentView === "network" ? <NetworkPanel /> : null}
           {currentView === "legacy" ? <LegacyView /> : null}
+          {currentView === "wallet" ? <WalletView /> : null}
           {currentView === "settings" ? <SettingsPanel /> : null}
         </main>
       </div>

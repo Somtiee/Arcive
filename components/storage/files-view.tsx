@@ -51,6 +51,7 @@ import {
 } from "@/lib/storage/file-index";
 import { daysUntil, formatBytes, formatDate } from "@/lib/storage/format";
 import { recoverOwnedFiles } from "@/lib/storage/recovery";
+import { earlierArciveKeyAddresses } from "@/lib/sui/arcive-key-wallet";
 import type { ArciveFileRecord, ArciveFolder } from "@/lib/storage/types";
 import { useStorageEngine } from "@/lib/storage/use-storage-engine";
 import { cn } from "@/lib/utils";
@@ -130,7 +131,7 @@ export function FilesView() {
     setSyncing(true);
     try {
       const adapter = await engine.createAdapter();
-      const recovered = await recoverOwnedFiles(adapter, owner);
+      const recovered = await recoverOwnedFiles(adapter, owner, earlierArciveKeyAddresses(owner));
       update((state) => mergeRecovered(state, recovered));
       const known = new Set(index.files.map((file) => file.morseFileId));
       const added = recovered.filter((file) => !known.has(file.morseFileId)).length;

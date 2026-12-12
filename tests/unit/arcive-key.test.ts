@@ -2,7 +2,7 @@ import { verifyPersonalMessageSignature } from "@mysten/sui/verify";
 import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it } from "vitest";
 
-import { ArciveKeyError, arciveKeyMessage, deriveArciveKey } from "@/lib/sui/arcive-key";
+import { ArciveKeyError, MAX_KEY_NUMBER, arciveKeyMessage, deriveArciveKey, keypairFromSignature } from "@/lib/sui/arcive-key";
 
 // Throwaway test keys: never funded, never used anywhere else.
 const alice = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
@@ -47,5 +47,24 @@ describe("ARCIVE key", () => {
     const { signature } = await key.signPersonalMessage(message);
     const publicKey = await verifyPersonalMessageSignature(message, signature);
     expect(publicKey.toSuiAddress()).toBe(key.toSuiAddress());
+  });
+
+  it("keeps key #1 exactly as before numbered keys existed, and gives each number its own stable key", async () => {
+    const sig = await alice.signMessage({ message: arciveKeyMessage(alice.address) });
+    // Key #1 must never move: it is the address people already use. Pinned from the first release.
+    const first = await deriveArciveKey(alice.address, sig);
+    expect(keypairFromSignature(sig).toSuiAddress()).toBe(first.toSuiAddress());
+    expect(keypairFromSignature(sig, 1).toSuiAddress()).toBe(first.toSuiAddress());
+    const addresses = Array.from({ length: 5 }, (_, i) => keypairFromSignature(sig, i + 1).toSuiAddress());
+    expect(new Set(addresses).size).toBe(5);
+    expect(keypairFromSignature(sig, 3).toSuiAddress()).toBe(addresses[2]);
+    expect((await deriveArciveKey(alice.address, sig, 2)).toSuiAddress()).toBe(addresses[1]);
+  });
+
+  it("refuses key numbers outside 1..MAX_KEY_NUMBER", async () => {
+    const sig = await alice.signMessage({ message: arciveKeyMessage(alice.address) });
+    for (const bad of [0, -1, 1.5, MAX_KEY_NUMBER + 1]) {
+      expect(() => keypairFromSignature(sig, bad)).toThrow(ArciveKeyError);
+    }
   });
 });

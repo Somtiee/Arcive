@@ -97,10 +97,20 @@ async function toRecord(
   };
 }
 
-/** Every live ARCIVE RecipientFile this address created on the current network. */
-export async function recoverOwnedFiles(adapter: MorseStorageAdapter, owner: string): Promise<ArciveFileRecord[]> {
+/**
+ * Every live ARCIVE RecipientFile this address owns on the current network: files it created, plus files
+ * created by `earlierOwners` (earlier ARCIVE keys whose files were moved to this one).
+ */
+export async function recoverOwnedFiles(
+  adapter: MorseStorageAdapter,
+  owner: string,
+  earlierOwners: readonly string[] = [],
+): Promise<ArciveFileRecord[]> {
   const types = eventTypes(adapter);
-  const created = await collectEvents({ sender: owner, type: types.RecipientFileCreated }, MAX_EVENT_PAGES);
+  const created: SuiEventRow[] = [];
+  for (const creator of [owner, ...earlierOwners]) {
+    created.push(...(await collectEvents({ sender: creator, type: types.RecipientFileCreated }, MAX_EVENT_PAGES)));
+  }
   const records: ArciveFileRecord[] = [];
   for (const event of created) {
     const id = String(event.parsedJson?.file ?? "");

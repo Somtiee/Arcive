@@ -44,7 +44,7 @@ export class ArciveKeyError extends Error {
  * Turns the Arc wallet's signature into the Sui keypair. Refuses signatures that do not come from `arcAddress`
  * itself (for example smart-contract accounts, whose signatures are not deterministic).
  */
-export async function deriveArciveKey(arcAddress: Address, signature: Hex): Promise<Ed25519Keypair> {
+export async function deriveArciveKey(arcAddress: Address, signature: Hex, keyNumber = 1): Promise<Ed25519Keypair> {
   const message = arciveKeyMessage(arcAddress);
   let signer: Address;
   try {
@@ -57,11 +57,22 @@ export async function deriveArciveKey(arcAddress: Address, signature: Hex): Prom
       "The ARCIVE key needs a regular Arc wallet account. This account's signature cannot recreate the same key every time.",
     );
   }
-  return keypairFromSignature(signature);
+  return keypairFromSignature(signature, keyNumber);
 }
 
-/** sha256(domain tag ‖ signature) is the 32-byte Ed25519 secret. */
-export function keypairFromSignature(signature: Hex): Ed25519Keypair {
-  const seed = sha256(concat([stringToBytes(DOMAIN_TAG), hexToBytes(signature)]), "bytes");
-  return Ed25519Keypair.fromSecretKey(seed);
+/** Keys are numbered from 1. Replacing a key moves everything to the next number and retires the old one. */
+export const MAX_KEY_NUMBER = 32;
+
+/**
+ * Key #1 is sha256(domain tag ‖ signature); key #n (n ≥ 2) is sha256(domain tag ‖ signature ‖ "#n").
+ * Every number comes from the one signature, so a new browser can find the current key on chain without
+ * asking the wallet again.
+ */
+export function keypairFromSignature(signature: Hex, keyNumber = 1): Ed25519Keypair {
+  if (!Number.isInteger(keyNumber) || keyNumber < 1 || keyNumber > MAX_KEY_NUMBER) {
+    throw new ArciveKeyError(`Key number must be between 1 and ${MAX_KEY_NUMBER}.`);
+  }
+  const parts = [stringToBytes(DOMAIN_TAG), hexToBytes(signature)];
+  if (keyNumber > 1) parts.push(stringToBytes(`#${keyNumber}`));
+  return Ed25519Keypair.fromSecretKey(sha256(concat(parts), "bytes"));
 }

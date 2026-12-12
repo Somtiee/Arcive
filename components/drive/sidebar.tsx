@@ -1,11 +1,12 @@
 "use client";
 
-import { Archive, FolderKanban, Inbox, Network, Receipt, Settings, ShoppingBag, Store, Trash2, type LucideIcon } from "lucide-react";
+import { Archive, FolderKanban, Inbox, Network, Receipt, Settings, ShoppingBag, Store, Trash2, Wallet, type LucideIcon } from "lucide-react";
 import * as React from "react";
 
 import { ArciveLogomark } from "@/components/brand/Logo";
 import { getStorageProfile } from "@/lib/storage/profile";
 import { cn } from "@/lib/utils";
+import { useArciveKey } from "@/lib/sui/use-arcive-key";
 
 /** Dashboard sections. */
 export type DriveView =
@@ -17,6 +18,7 @@ export type DriveView =
   | "trash"
   | "network"
   | "legacy"
+  | "wallet"
   | "settings";
 
 export const DRIVE_VIEWS: readonly DriveView[] = [
@@ -28,6 +30,7 @@ export const DRIVE_VIEWS: readonly DriveView[] = [
   "trash",
   "network",
   "legacy",
+  "wallet",
   "settings",
 ];
 
@@ -47,6 +50,7 @@ export const DRIVE_VIEW_LABEL: Record<DriveView, string> = {
   trash: "Trash",
   network: "Network",
   legacy: "Legacy files",
+  wallet: "Wallet",
   settings: "Settings",
 };
 
@@ -59,6 +63,7 @@ const NAV_ITEMS: DriveNavItem[] = [
   { view: "sales", label: DRIVE_VIEW_LABEL.sales, icon: Receipt, section: "market" },
   { view: "network", label: DRIVE_VIEW_LABEL.network, icon: Network, section: "secondary" },
   { view: "legacy", label: DRIVE_VIEW_LABEL.legacy, icon: Archive, section: "secondary" },
+  { view: "wallet", label: DRIVE_VIEW_LABEL.wallet, icon: Wallet, section: "secondary" },
   { view: "settings", label: DRIVE_VIEW_LABEL.settings, icon: Settings, section: "secondary" },
 ];
 
@@ -77,7 +82,10 @@ export function DriveNavList({
   className,
   variant = "sidebar",
 }: DriveNavListProps) {
-  const items = NAV_ITEMS;
+  const arciveKey = useArciveKey();
+  // The Wallet tab is for people who use the ARCIVE key instead of a Sui wallet extension.
+  const showWallet = arciveKey.connected || arciveKey.remembered || currentView === "wallet";
+  const items = showWallet ? NAV_ITEMS : NAV_ITEMS.filter((item) => item.view !== "wallet");
   const primary = items.filter((i) => i.section === "primary");
   const market = items.filter((i) => i.section === "market");
   const secondary = items.filter((i) => i.section === "secondary");

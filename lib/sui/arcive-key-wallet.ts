@@ -6,48 +6,82 @@ import { fromBase64 } from "@mysten/sui/utils";
 import type { Address, Hex } from "viem";
 
 import { getNetworkConfig } from "@/lib/config/networks";
-import { ARCIVE_KEY_WALLET_NAME, ArciveKeyError, arciveKeyMessage, deriveArciveKey } from "@/lib/sui/arcive-key";
+import {
+  ARCIVE_KEY_WALLET_NAME,
+  ArciveKeyError,
+  MAX_KEY_NUMBER,
+  arciveKeyMessage,
+  deriveArciveKey,
+  keypairFromSignature,
+} from "@/lib/sui/arcive-key";
 import { getSuiClient } from "@/lib/sui/client";
+import { listOwnedObjectRows, querySentTransactionEvents } from "@/lib/sui/queries";
 
 /**
  * The ARCIVE key as a Wallet Standard Sui wallet, so dapp-kit lists it beside Slush and Backpack and every
  * existing signing path (uploads, sharing, access claims, the Sui link) works unchanged.
  *
- * Connecting asks the connected Arc wallet to sign the ARCIVE key message (see lib/sui/arcive-key.ts). The
- * derived key is kept in memory and in this tab's sessionStorage only, so a reload in the same tab does not
- * ask again, and closing the tab forgets it.
+ * The key belongs to the Arc account, not to a browser: any browser where the same Arc wallet signs the
+ * ARCIVE key message gets the same keys. Nothing secret is stored permanently. The signature is kept in
+ * this tab's sessionStorage so a reload does not ask again; closing the tab forgets it.
+ *
+ * Keys are numbered. Replacing a key (see arcive-key-rotation.ts) moves everything to the next number. The
+ * current number is found on chain (the highest-numbered key that has ever held or sent anything) and
+ * also remembered in this browser, so a retired key is never picked up again by mistake.
  */
 
 type ArcSigner = { address: Address; signMessage: (message: string) => Promise<Hex> };
 
 export type ArciveKeyState = {
-  /** Arc account the key belongs to, when one is loaded. */
+  /** Arc account the loaded key belongs to. */
   arcAddress: Address | null;
   /** The ARCIVE key's Sui address, when loaded. */
   suiAddress: string | null;
+  /** Number of the loaded key (1 for the first key). */
+  keyNumber: number | null;
   /** Connected as the active Sui wallet. */
   connected: boolean;
   /** An Arc wallet is available to create the key. */
   arcReady: boolean;
+  /** The connected Arc account chose the ARCIVE key before (in this browser). */
+  remembered: boolean;
 };
 
-const SESSION_PREFIX = "arcive:key:session:";
+const SIGNATURE_PREFIX = "arcive:key:signature:";
 const ADDRESS_PREFIX = "arcive:key:address:";
+const NUMBER_PREFIX = "arcive:key:number:";
+const USE_PREFIX = "arcive:key:use:";
 
 let arcSigner: ArcSigner | null = null;
+let signature: Hex | null = null;
 let keypair: Ed25519Keypair | null = null;
+let keyNumber: number | null = null;
 let keyOwner: Address | null = null;
 let connected = false;
-let state: ArciveKeyState = { arcAddress: null, suiAddress: null, connected: false, arcReady: false };
+const SERVER_STATE: ArciveKeyState = {
+  arcAddress: null,
+  suiAddress: null,
+  keyNumber: null,
+  connected: false,
+  arcReady: false,
+  remembered: false,
+};
+let state: ArciveKeyState = SERVER_STATE;
 const stateListeners = new Set<() => void>();
 const walletListeners = new Set<(event: { accounts: readonly unknown[] }) => void>();
+
+const lower = (address: string) => address.toLowerCase();
+const local = () => (typeof window === "undefined" ? null : window.localStorage);
+const session = () => (typeof window === "undefined" ? null : window.sessionStorage);
 
 function publish() {
   state = {
     arcAddress: keyOwner,
     suiAddress: keypair ? keypair.toSuiAddress() : null,
+    keyNumber,
     connected,
     arcReady: !!arcSigner,
+    remembered: !!arcSigner && local()?.getItem(USE_PREFIX + lower(arcSigner.address)) === "1",
   };
   for (const fn of stateListeners) fn();
   for (const fn of walletListeners) fn({ accounts: wallet.accounts });
@@ -62,65 +96,132 @@ export function getArciveKeyState(): ArciveKeyState {
   return state;
 }
 
-const SERVER_STATE: ArciveKeyState = { arcAddress: null, suiAddress: null, connected: false, arcReady: false };
 export function getArciveKeyServerState(): ArciveKeyState {
   return SERVER_STATE;
 }
 
+function clearLoaded() {
+  signature = null;
+  keypair = null;
+  keyNumber = null;
+  keyOwner = null;
+  connected = false;
+}
+
 /** Called by the Arc bridge whenever the connected Arc account changes. */
 export function setArcSigner(signer: ArcSigner | null) {
-  const changed = (signer?.address.toLowerCase() ?? null) !== (keyOwner?.toLowerCase() ?? null);
+  const changed = (signer ? lower(signer.address) : null) !== (keyOwner ? lower(keyOwner) : null);
   arcSigner = signer;
-  if (keypair && changed) {
-    // The key belongs to another Arc account: never sign for the new one with it.
-    keypair = null;
-    keyOwner = null;
-    connected = false;
-  }
+  // A key belongs to one Arc account: never sign for another account with it.
+  if (keypair && changed) clearLoaded();
   publish();
 }
 
-/** The key as a Sui private key string (suiprivkey1…), for import into another Sui wallet. */
+/** The loaded key as a Sui private key string (suiprivkey1…), for import into another Sui wallet. */
 export function exportArciveKey(): string | null {
   return keypair ? keypair.getSecretKey() : null;
 }
 
-/** Forgets the key in this tab. The same Arc account can recreate it at any time. */
-export function forgetArciveKey() {
-  if (keyOwner) sessionStorage.removeItem(SESSION_PREFIX + keyOwner.toLowerCase());
-  keypair = null;
-  keyOwner = null;
-  connected = false;
+/** The loaded key and the next key, for replacing a key. Null when no key is loaded. */
+export function getKeysForReplacement(): {
+  current: Ed25519Keypair;
+  currentNumber: number;
+  next: Ed25519Keypair;
+  nextNumber: number;
+} | null {
+  if (!signature || !keypair || !keyNumber) return null;
+  if (keyNumber >= MAX_KEY_NUMBER) throw new ArciveKeyError("This Arc account has used every ARCIVE key number.");
+  return { current: keypair, currentNumber: keyNumber, next: keypairFromSignature(signature, keyNumber + 1), nextNumber: keyNumber + 1 };
+}
+
+/** Addresses of the ARCIVE keys before the loaded one, when `suiAddress` is the loaded key. */
+export function earlierArciveKeyAddresses(suiAddress: string): string[] {
+  if (!signature || !keypair || !keyNumber || lower(keypair.toSuiAddress()) !== lower(suiAddress)) return [];
+  const sig = signature;
+  return Array.from({ length: keyNumber - 1 }, (_, i) => keypairFromSignature(sig, i + 1).toSuiAddress());
+}
+
+/** Switches the wallet to key `number` (after a replacement) and remembers it in this browser. */
+export function activateKeyNumber(number: number) {
+  if (!signature || !keyOwner) throw new ArciveKeyError("The ARCIVE key is not loaded.");
+  keypair = keypairFromSignature(signature, number);
+  keyNumber = number;
+  rememberNumber(keyOwner, number);
   publish();
+}
+
+/**
+ * Unlinks the ARCIVE key in this browser: disconnects it, forgets the signature and stops reconnecting it
+ * automatically. The Arc wallet can always recreate the same key, so this does not destroy it. To stop a
+ * compromised key from being used again, replace it instead.
+ */
+export function unlinkArciveKey() {
+  const owner = keyOwner ?? arcSigner?.address ?? null;
+  if (owner) {
+    session()?.removeItem(SIGNATURE_PREFIX + lower(owner));
+    local()?.removeItem(USE_PREFIX + lower(owner));
+  }
+  clearLoaded();
+  publish();
+}
+
+function rememberNumber(owner: Address, number: number) {
+  const key = NUMBER_PREFIX + lower(owner);
+  const known = Number(local()?.getItem(key) ?? "1") || 1;
+  if (number > known) local()?.setItem(key, String(number));
+}
+
+/** Has this address ever held an object or sent a transaction on the active network? */
+async function hasFootprint(address: string): Promise<boolean> {
+  const [owned, sent] = await Promise.all([
+    listOwnedObjectRows(address, { limit: 1 }),
+    querySentTransactionEvents(address, { limit: 1 }),
+  ]);
+  return owned.data.length > 0 || sent.data.length > 0;
+}
+
+/** The current key number: the highest one in use on chain, and never lower than this browser last used. */
+async function findCurrentNumber(owner: Address, sig: Hex): Promise<number> {
+  const remembered = Number(local()?.getItem(NUMBER_PREFIX + lower(owner)) ?? "1") || 1;
+  let number = Math.max(1, Math.min(MAX_KEY_NUMBER, remembered));
+  try {
+    while (number < MAX_KEY_NUMBER && (await hasFootprint(keypairFromSignature(sig, number + 1).toSuiAddress()))) {
+      number += 1;
+    }
+  } catch {
+    // Chain lookup failed: keep the number this browser knows. Replacing a key always records it here.
+  }
+  return number;
 }
 
 async function loadKey(): Promise<Ed25519Keypair> {
   if (!arcSigner) throw new ArciveKeyError("Connect your Arc wallet first: the ARCIVE key is created from it.");
   const owner = arcSigner.address;
-  if (keypair && keyOwner?.toLowerCase() === owner.toLowerCase()) return keypair;
+  if (keypair && keyOwner && lower(keyOwner) === lower(owner)) return keypair;
 
-  const { Ed25519Keypair } = await import("@mysten/sui/keypairs/ed25519");
-  const cached = sessionStorage.getItem(SESSION_PREFIX + owner.toLowerCase());
-  let next: Ed25519Keypair;
-  if (cached) {
-    next = Ed25519Keypair.fromSecretKey(cached);
-  } else {
-    const signature = await arcSigner.signMessage(arciveKeyMessage(owner));
-    next = await deriveArciveKey(owner, signature);
-    // The same Arc account must always give the same key. If a wallet ever signs differently, stop rather
-    // than silently switching the user to a new, empty Sui address.
-    const known = localStorage.getItem(ADDRESS_PREFIX + owner.toLowerCase());
-    if (known && known !== next.toSuiAddress()) {
+  let sig = (session()?.getItem(SIGNATURE_PREFIX + lower(owner)) as Hex | null) ?? null;
+  if (!sig) {
+    sig = await arcSigner.signMessage(arciveKeyMessage(owner));
+    const first = await deriveArciveKey(owner, sig);
+    // The same Arc account must always give the same keys. If a wallet ever signs differently, stop rather
+    // than silently switching the user to new, empty Sui addresses.
+    const known = local()?.getItem(ADDRESS_PREFIX + lower(owner));
+    if (known && known !== first.toSuiAddress()) {
       throw new ArciveKeyError(
-        `Your Arc wallet signed differently than before, so this is not your usual ARCIVE key (${known.slice(0, 10)}…). Nothing was changed.`,
+        `Your Arc wallet signed differently than before, so these are not your usual ARCIVE keys (${known.slice(0, 10)}…). Nothing was changed.`,
       );
     }
-    localStorage.setItem(ADDRESS_PREFIX + owner.toLowerCase(), next.toSuiAddress());
-    sessionStorage.setItem(SESSION_PREFIX + owner.toLowerCase(), next.getSecretKey());
+    local()?.setItem(ADDRESS_PREFIX + lower(owner), first.toSuiAddress());
+    session()?.setItem(SIGNATURE_PREFIX + lower(owner), sig);
   }
-  keypair = next;
+  const number = await findCurrentNumber(owner, sig);
+  signature = sig;
+  keyNumber = number;
+  keypair = keypairFromSignature(sig, number);
   keyOwner = owner;
-  return next;
+  rememberNumber(owner, number);
+  local()?.setItem(USE_PREFIX + lower(owner), "1");
+  return keypair;
 }
 
 function activeChain() {
@@ -134,7 +235,7 @@ function account() {
     publicKey: keypair.getPublicKey().toRawBytes(),
     chains: ["sui:mainnet", "sui:testnet"] as const,
     features: ["sui:signTransaction", "sui:signPersonalMessage"] as const,
-    label: "ARCIVE key",
+    label: keyNumber && keyNumber > 1 ? `ARCIVE key #${keyNumber}` : "ARCIVE key",
     icon: ICON,
   });
 }
