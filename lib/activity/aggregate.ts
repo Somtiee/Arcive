@@ -19,14 +19,17 @@ import { parseEventLogs, type Address, type Log, type PublicClient } from "viem"
 import { ARCIVE_MARKETPLACE_ABI } from "@/lib/arc/abi";
 import { getArcPublicClient, tryMarketplaceAddress } from "@/lib/arc/marketplace";
 import { listPurchases, stateLabel } from "@/lib/arc/purchase-store";
-import { getNetworkConfig, type NetworkTier } from "@/lib/config/networks";
+import { getMarketplaceDeployBlock, getNetworkConfig, type NetworkTier } from "@/lib/config/networks";
 import { readFileIndex } from "@/lib/storage/file-index";
 
 import type { ActivityEvent } from "./types";
 
-export const DEFAULT_LOOKBACK_BLOCKS = 50_000n;
-const PAGE_BLOCKS = 5_000n;
-const MAX_PAGES = 10;
+/** Arc produces a block every 0.5 s: 600,000 blocks is about 3.5 days of marketplace history. */
+export const DEFAULT_LOOKBACK_BLOCKS = BigInt(600_000);
+/** Public Arc RPCs answer eth_getLogs for at most 10,000 blocks per request. */
+const PAGE_BLOCKS = BigInt(10_000);
+const MAX_PAGES = 60;
+const PAGE_CONCURRENCY = 3;
 /** Upper bound on block-header reads per refresh, to respect public RPC limits. */
 const MAX_TIMESTAMP_READS = 40;
 const TIMESTAMP_CONCURRENCY = 5;
@@ -138,16 +141,26 @@ async function arcEvents(tier: NetworkTier, marketplace: Address, me: Address, o
   const client = opts.client ?? getArcPublicClient();
   const latest = await client.getBlockNumber();
   const lookback = opts.lookbackBlocks ?? DEFAULT_LOOKBACK_BLOCKS;
-  const from = latest > lookback ? latest - lookback : 0n;
+  // Never scan before the contract existed: for a young contract that is the whole history in a few requests.
+  const deployBlock = getMarketplaceDeployBlock(tier, marketplace) ?? 0n;
+  const windowStart = latest > lookback ? latest - lookback : 0n;
+  const from = deployBlock > windowStart ? deployBlock : windowStart;
   const mine = (a: string | undefined) => !!a && a.toLowerCase() === me.toLowerCase();
 
-  const logs: Log[] = [];
-  let cursor = latest;
-  for (let page = 0; page < MAX_PAGES && cursor >= from; page++) {
+  // Newest pages first, a few requests at a time.
+  const ranges: { fromBlock: bigint; toBlock: bigint }[] = [];
+  for (let cursor = latest; ranges.length < MAX_PAGES && cursor >= from; ) {
     const start = cursor - PAGE_BLOCKS + 1n > from ? cursor - PAGE_BLOCKS + 1n : from;
-    logs.push(...(await client.getLogs({ address: marketplace, fromBlock: start, toBlock: cursor })));
+    ranges.push({ fromBlock: start, toBlock: cursor });
     if (start === from) break;
     cursor = start - 1n;
+  }
+  const logs: Log[] = [];
+  for (let i = 0; i < ranges.length; i += PAGE_CONCURRENCY) {
+    const pages = await Promise.all(
+      ranges.slice(i, i + PAGE_CONCURRENCY).map((range) => client.getLogs({ address: marketplace, ...range })),
+    );
+    for (const page of pages) logs.push(...page);
   }
   // getLogs is already scoped by address; filter again in case an RPC ignores the filter.
   const fromMarketplace = logs.filter((l) => l.address.toLowerCase() === marketplace.toLowerCase());

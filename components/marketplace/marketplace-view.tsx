@@ -139,16 +139,33 @@ function MarketplaceHeader({ caps }: { caps: ReturnType<typeof evaluateMarketpla
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-4">
       <h2 className="text-base font-semibold">Access Marketplace</h2>
-      <p className="text-xs text-muted-foreground">
-        Pay USDC on Arc {tier} to access encrypted files on Walrus. Payment settles directly to the
-        seller; the seller then authorises your Sui wallet on Morse so Seal releases the decryption
-        key to you. Payment and authorisation are separate on-chain steps; see each purchase for its
-        current state.
-      </p>
+      {tier === "mainnet" ? (
+        <p className="text-xs text-muted-foreground">
+          Pay USDC on Arc Mainnet for files published on Walrus Mainnet. Payment settles directly to the
+          seller and is recorded on Arc. Mainnet files are public for now, so a purchase pays the creator; it
+          does not unlock encryption.
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          Pay USDC on Arc {tier} to access encrypted files on Walrus. Payment settles directly to the
+          seller; the seller then authorises your Sui wallet on Morse so Seal releases the decryption
+          key to you. Payment and authorisation are separate on-chain steps; see each purchase for its
+          current state.
+        </p>
+      )}
       {caps.paidPrivateListings.state === "unavailable" ? (
         <div className="rounded-md border border-warning/30 bg-warning/10 p-2 text-xs">
-          <strong className="font-semibold">Paid private listings are disabled on {tier}.</strong>{" "}
-          {caps.paidPrivateListings.reason}
+          {tier === "mainnet" ? (
+            <>
+              <strong className="font-semibold">Encrypted access listings are coming to Mainnet.</strong> They arrive
+              with private Mainnet files. On Testnet they work today.
+            </>
+          ) : (
+            <>
+              <strong className="font-semibold">Paid private listings are disabled on {tier}.</strong>{" "}
+              {caps.paidPrivateListings.reason}
+            </>
+          )}
         </div>
       ) : null}
     </div>

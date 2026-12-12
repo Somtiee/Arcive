@@ -137,10 +137,24 @@ const ARC_NETWORKS: Record<NetworkTier, ArcNetworkConfig> = {
  * Never mix tiers: a mainnet contract address must never be used from a testnet session.
  */
 const MARKETPLACE_ADDRESSES: Record<NetworkTier, `0x${string}` | ""> = {
-  mainnet: "",
+  // Deployed 2026-12-12 from /deploy by 0xD4d3E342902766344075D06c94391e61A9bB7e60 (owner and fee recipient,
+  // 0 bps); tx 0xbdd5fbe554566ff449447e814a92e40488d4210fbd12948af734c2ffc2690ac7, block 35977417. Runtime code
+  // verified identical to lib/arc/marketplace-bytecode.ts.
+  mainnet: "0xd62AC61231B0237F46A942fB6d16F56eA66394C9",
   // Deployed 2026-12-11 by 0xAdF0e91930C6dd4B3CB1B67701FC0e1961D24614; 0 bps fee; same owner / fee recipient.
   testnet: "0x6E4dB190Dc257FeF579C7a943224B3a6B8f85e39",
 };
+
+/** Blocks the default marketplace contracts were deployed in: no marketplace event can be older. */
+const MARKETPLACE_DEPLOY_BLOCKS: Record<NetworkTier, bigint | null> = {
+  mainnet: BigInt(35_977_417),
+  testnet: BigInt(76_803_897),
+};
+
+/** The deployment block of `address` when it is the built-in contract for `tier`; null when unknown. */
+export function getMarketplaceDeployBlock(tier: NetworkTier, address: string): bigint | null {
+  return address.toLowerCase() === MARKETPLACE_ADDRESSES[tier].toLowerCase() ? MARKETPLACE_DEPLOY_BLOCKS[tier] : null;
+}
 
 export function getMarketplaceAddress(tier: NetworkTier): `0x${string}` | null {
   const fromEnv = (

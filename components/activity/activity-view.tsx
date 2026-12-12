@@ -33,6 +33,9 @@ import { arcTxExplorerUrl } from "@/lib/arc/transactions";
 import { formatUsdcDisplay } from "@/lib/arc/payments";
 import { getNetworkConfig } from "@/lib/config/networks";
 
+// Arc blocks are 0.5 s apart.
+const lookbackDays = (Number(DEFAULT_LOOKBACK_BLOCKS) / 2 / 86_400).toFixed(1);
+
 const CATEGORIES: readonly ("all" | ActivityCategory)[] = [
   "all",
   "storage",
@@ -195,7 +198,7 @@ function AnalyticsSummary({ analytics, scanned, connected }: { analytics: Analyt
             <span className="text-sm">
               Paid <strong>{formatUsdcDisplay(payments.paidWei)}</strong> for {payments.purchasesCount} purchase{payments.purchasesCount === 1 ? "" : "s"}
             </span>
-            <span className="text-[11px] text-muted-foreground">Read from PurchaseCompleted events in the last {DEFAULT_LOOKBACK_BLOCKS.toLocaleString()} blocks. Earned is after the protocol fee.</span>
+            <span className="text-[11px] text-muted-foreground">Read from PurchaseCompleted events in the last {lookbackDays} days on Arc. Earned is after the protocol fee.</span>
           </>
         ) : (
           <span className="text-sm text-muted-foreground">{connected ? "Arc events not read yet." : "Connect your Arc wallet to read payments."}</span>
@@ -313,7 +316,7 @@ function iconFor(event: ActivityEvent): React.ReactNode {
 export function ActivityDownloadHint() {
   return (
     <div className="flex items-center gap-2 text-xs text-muted-foreground">
-      <ArrowDownCircle className="h-3.5 w-3.5" aria-hidden /> Reads your marketplace events from the last {DEFAULT_LOOKBACK_BLOCKS.toLocaleString()} Arc blocks on each refresh, to stay within public RPC limits.
+      <ArrowDownCircle className="h-3.5 w-3.5" aria-hidden /> Reads your marketplace events from the last {lookbackDays} days on Arc on each refresh, to stay within public RPC limits.
     </div>
   );
 }
