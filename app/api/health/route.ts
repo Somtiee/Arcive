@@ -1,9 +1,10 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
 import { getNetworkConfig } from "@/lib/config/networks";
+import { withRequestNetwork } from "@/lib/config/request-network";
 import { checkSuiConnection } from "@/lib/sui/client";
 
-export async function GET() {
+async function handle() {
   const config = getNetworkConfig();
   try {
     const { chainIdentifier, checkpoint } = await checkSuiConnection();
@@ -27,4 +28,9 @@ export async function GET() {
       { status: 503 },
     );
   }
+}
+
+/** Runs on the network the requesting user chose (see lib/config/request-network.ts). */
+export function GET(request: NextRequest) {
+  return withRequestNetwork(request, () => handle());
 }

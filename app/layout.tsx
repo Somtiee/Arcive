@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
+import { cookies } from "next/headers";
 
 import { Providers } from "@/components/providers";
 import { ThemeScript } from "@/components/theme/theme-provider";
+import { getDefaultTier, NETWORK_COOKIE, tierFromCookieValue } from "@/lib/config/networks";
 
 import "./globals.css";
 
@@ -41,14 +43,18 @@ export const viewport = {
   maximumScale: 5,
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // The server renders with the deployment's default network. When the user switched to the other one, the
+  // app renders in the browser only, so no page ever shows the wrong network on first paint.
+  const choice = tierFromCookieValue((await cookies()).get(NETWORK_COOKIE)?.value);
+  const clientOnly = choice !== null && choice !== getDefaultTier();
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
       <head>
         <ThemeScript />
       </head>
       <body className="font-sans antialiased">
-        <Providers>
+        <Providers clientOnly={clientOnly}>
           <div className="relative flex min-h-screen flex-col">{children}</div>
         </Providers>
       </body>

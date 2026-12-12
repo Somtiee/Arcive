@@ -90,15 +90,20 @@ flowchart LR
 
 ## Network configuration
 
-ARCIVE runs in one of two profiles, selected by `NEXT_PUBLIC_ARCIVE_NETWORK`.
+ARCIVE runs on Testnet or Mainnet. `NEXT_PUBLIC_ARCIVE_NETWORK` sets the default, and users can switch
+at any time from the network chip in the top bar or the Network page. Both chains always move together.
 
 | Profile      | Arc           | Sui / Walrus / Seal | Paid private sharing |
 | ------------ | ------------- | ------------------- | -------------------- |
 | **testnet**  | Arc Testnet   | Sui / Walrus / Seal Testnet | Enabled      |
-| **mainnet**  | Arc Mainnet   | Sui / Walrus Mainnet | Disabled (no validated Mainnet Seal credential) |
+| **mainnet**  | Arc Mainnet   | Sui / Walrus Mainnet | Coming soon (public files work today) |
 
-If you do not set `NEXT_PUBLIC_ARCIVE_NETWORK` the app runs on Mainnet, and the demo flows
-are disabled; those arrive with v2. Set it to `testnet` to run v1 end to end.
+If you do not set `NEXT_PUBLIC_ARCIVE_NETWORK` the app starts on Mainnet. Set it to `testnet` to start
+on the network where every flow (private files, sharing, paid access) works end to end.
+
+The user's choice is kept in the `arcive-network` cookie and applied with a page reload, so wallets,
+storage clients and caches never carry state from one network to the other. API routes read the same
+cookie. Endpoint overrides in the environment apply only to the default network.
 
 Deployed Testnet contract (`ArciveMarketplace`):
 `0x6E4dB190Dc257FeF579C7a943224B3a6B8f85e39` on Arc chain id `5042002`.

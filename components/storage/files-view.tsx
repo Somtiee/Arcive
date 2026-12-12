@@ -56,6 +56,7 @@ import { useStorageEngine } from "@/lib/storage/use-storage-engine";
 import { cn } from "@/lib/utils";
 
 import { CreateListingDialog } from "@/components/marketplace/create-listing-dialog";
+import { tryMarketplaceAddress } from "@/lib/arc/marketplace";
 
 import { EncryptionBadge, availabilityBadge } from "./badges";
 import { FileDetailsDialog } from "./file-details-dialog";
@@ -87,6 +88,8 @@ export function FilesView() {
   const [details, setDetails] = React.useState<ArciveFileRecord | null>(null);
   const [sharing, setSharing] = React.useState<ArciveFileRecord | null>(null);
   const [listing, setListing] = React.useState<ArciveFileRecord | null>(null);
+  // Listings need the marketplace contract; on a network without it the action is hidden, not broken.
+  const marketplaceLive = tryMarketplaceAddress() !== null;
   const [preview, setPreview] = React.useState<PreviewFile | null>(null);
   const [nameDialog, setNameDialog] = React.useState<
     { kind: "new-folder" } | { kind: "rename-folder"; folder: ArciveFolder } | { kind: "rename-file"; file: ArciveFileRecord } | null
@@ -274,9 +277,11 @@ export function FilesView() {
                         <DropdownMenuItem onSelect={() => setSharing(file)}>
                           <Users className="h-4 w-4" /> {file.encryption === "seal" ? "Share" : "Share link"}
                         </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => setListing(file)}>
-                          <Tag className="h-4 w-4" /> Create access listing
-                        </DropdownMenuItem>
+                        {marketplaceLive ? (
+                          <DropdownMenuItem onSelect={() => setListing(file)}>
+                            <Tag className="h-4 w-4" /> Create access listing
+                          </DropdownMenuItem>
+                        ) : null}
                         <DropdownMenuSeparator />
                         <DropdownMenuItem onSelect={() => setNameDialog({ kind: "rename-file", file })}>
                           <Pencil className="h-4 w-4" /> Rename

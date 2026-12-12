@@ -18,6 +18,7 @@ import {
   type ListingCategory,
   type ListingMetadata,
 } from "@/lib/arc/listing-metadata";
+import { MarketplaceUnavailable } from "@/components/marketplace/marketplace-unavailable";
 import { evaluateMarketplaceCapabilities } from "@/lib/arc/marketplace-capabilities";
 import { getNetworkConfig } from "@/lib/config/networks";
 
@@ -57,12 +58,7 @@ export function MarketplaceView() {
   }, [withMeta, filter]);
 
   if (caps.contractConfigured.state === "unavailable") {
-    return (
-      <EmptyState
-        title="Access Marketplace is not configured for this network"
-        description={caps.contractConfigured.reason ?? "No marketplace contract available."}
-      />
-    );
+    return <MarketplaceUnavailable />;
   }
 
   return (

@@ -10,7 +10,7 @@ Submission form: <https://docs.google.com/forms/d/e/1FAIpQLSeaaQ_brcgjl5z5l8mYRn
 - **Project name:** ARCIVE
 - **Tagline:** Private storage. Programmable access. Verifiable payments.
 - **Public repository:** <https://github.com/Somtiee/Arcive>
-- **Live application:** **`[YOU]`** paste the Vercel URL after deployment
+- **Live application:** <https://arcivev1.vercel.app/>
 - **Primary network:** Arc Testnet + Sui / Walrus / Seal Testnet
 
 ## 2. Team and contact
@@ -127,7 +127,7 @@ Before clicking submit:
 
 - [ ] Project name: ARCIVE
 - [ ] Repository URL: <https://github.com/Somtiee/Arcive>
-- [ ] Live app URL: **`[YOU]`** your Vercel URL
+- [x] Live app URL: <https://arcivev1.vercel.app/>
 - [ ] Demo video URL (YouTube/Vimeo/Loom): **`[YOU]`**
 - [ ] Project description: paste section 3 (keep within the character limit)
 - [ ] Arc wallet address: **`[YOU]`**

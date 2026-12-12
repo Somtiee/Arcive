@@ -1,7 +1,8 @@
 import { MAINNET_SEAL_COMMITTEE } from "@arcadiasystems/morse-sdk";
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
 import { getNetworkConfig } from "@/lib/config/networks";
+import { withRequestNetwork } from "@/lib/config/request-network";
 
 /**
  * Server-side status of Mainnet Seal. The commercial key-server credential, if one is ever issued, is
@@ -42,7 +43,7 @@ async function probeCommittee(apiKey: string | undefined): Promise<ProbeResult> 
   }
 }
 
-export async function GET() {
+async function handle() {
   const tier = getNetworkConfig().sui.tier;
   const apiKey = process.env.SEAL_MAINNET_API_KEY?.trim() || undefined;
   const credentialConfigured = Boolean(apiKey);
@@ -75,4 +76,9 @@ export async function GET() {
     },
     { headers: { "cache-control": "no-store" } },
   );
+}
+
+/** Runs on the network the requesting user chose (see lib/config/request-network.ts). */
+export function GET(request: NextRequest) {
+  return withRequestNetwork(request, () => handle());
 }

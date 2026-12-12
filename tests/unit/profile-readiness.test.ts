@@ -37,7 +37,8 @@ describe("network profiles", () => {
     expect(profile.walletChain).toBe("sui:mainnet");
     expect(profile.aggregatorUrl).toContain("mainnet");
     expect(profile.privateStorageSupported).toBe(false);
-    expect(profile.privateStorageUnsupportedReason).toMatch(/credential/);
+    expect(profile.privateStorageUnsupportedReason).toMatch(/coming soon/i);
+    expect(profile.privateStorageUnsupportedReason).toMatch(/Seal/);
     expect(profile.morse.sealKeyServers).toEqual([]);
     expect(JSON.stringify(profile)).not.toMatch(/apiKey/i);
   });

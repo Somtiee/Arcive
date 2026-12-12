@@ -47,7 +47,7 @@ export function createWalrusClient(options: { withUploadRelay?: boolean } = {}) 
   });
 }
 
-let walCoinTypePromise: Promise<string> | null = null;
+const walCoinTypePromises = new Map<string, Promise<string>>();
 
 /**
  * The WAL coin type on the active network, read from chain: the Walrus package's
@@ -55,13 +55,16 @@ let walCoinTypePromise: Promise<string> | null = null;
  * correct across Testnet redeploys, where the WAL package ID changes.
  */
 export function getWalCoinType(): Promise<string> {
-  if (!walCoinTypePromise) {
-    walCoinTypePromise = resolveWalCoinType().catch((error) => {
-      walCoinTypePromise = null;
+  const tier = getNetworkConfig().walrus.tier;
+  let promise = walCoinTypePromises.get(tier);
+  if (!promise) {
+    promise = resolveWalCoinType().catch((error) => {
+      walCoinTypePromises.delete(tier);
       throw error;
     });
+    walCoinTypePromises.set(tier, promise);
   }
-  return walCoinTypePromise;
+  return promise;
 }
 
 async function resolveWalCoinType(): Promise<string> {

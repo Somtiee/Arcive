@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isValidSuiAddress } from "@mysten/sui/utils";
 
 import { getNetworkConfig } from "@/lib/config/networks";
+import { withRequestNetwork } from "@/lib/config/request-network";
 import { toWalrusBlobId } from "@/lib/sui/blob-id";
 import { parseVecMapMetadata } from "@/lib/sui/parse-metadata";
 import { getDynamicFieldObjectRows, listAllOwnedObjectRows } from "@/lib/sui/queries";
@@ -48,7 +49,7 @@ async function blobAttributes(objectId: string) {
   }
 }
 
-export async function GET(request: NextRequest) {
+async function handle(request: NextRequest) {
   const owner = request.nextUrl.searchParams.get("owner")?.trim() ?? "";
   const config = getNetworkConfig();
   const packages = [...config.contract.legacyPackageIds, config.contract.packageId].filter(Boolean);
@@ -126,4 +127,9 @@ export async function GET(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Sui is not responding right now." }, { status: 503 });
   }
+}
+
+/** Runs on the network the requesting user chose (see lib/config/request-network.ts). */
+export function GET(request: NextRequest) {
+  return withRequestNetwork(request, () => handle(request));
 }

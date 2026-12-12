@@ -7,7 +7,7 @@ commit (release engineering, README, Vercel config, env example, this report).
 
 ARCIVE is in a credible state for the ARC × WALRUS **Testnet** hackathon demo. All
 automated gates pass. The full two-browser 17-step scenario still needs a manual run with
-funded wallets, and the live Vercel URL is pending the user's Vercel authorization.
+funded wallets. The app is live at <https://arcivev1.vercel.app/>.
 
 ## 2. Live deployment URL
 

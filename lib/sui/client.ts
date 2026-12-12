@@ -15,24 +15,29 @@ import { getNetworkConfig } from "@/lib/config/networks";
  * server alike. No API key or proxy is needed.
  */
 
-let grpcClient: SuiGrpcClient | null = null;
-let graphqlClient: SuiGraphQLClient | null = null;
+// Keyed by endpoint: a server process answers requests for both networks (see lib/config/request-network.ts).
+const grpcClients = new Map<string, SuiGrpcClient>();
+const graphqlClients = new Map<string, SuiGraphQLClient>();
 
-/** The gRPC client. Also satisfies the core-API client the Walrus and Seal SDKs expect. */
+/** The gRPC client for the active network. Also satisfies the core-API client the Walrus and Seal SDKs expect. */
 export function getSuiClient(): SuiGrpcClient {
-  if (!grpcClient) {
-    const { sui } = getNetworkConfig();
-    grpcClient = new SuiGrpcClient({ network: sui.tier, baseUrl: sui.grpcUrl });
+  const { sui } = getNetworkConfig();
+  let client = grpcClients.get(sui.grpcUrl);
+  if (!client) {
+    client = new SuiGrpcClient({ network: sui.tier, baseUrl: sui.grpcUrl });
+    grpcClients.set(sui.grpcUrl, client);
   }
-  return grpcClient;
+  return client;
 }
 
 export function getSuiGraphQLClient(): SuiGraphQLClient {
-  if (!graphqlClient) {
-    const { sui } = getNetworkConfig();
-    graphqlClient = new SuiGraphQLClient({ network: sui.tier, url: sui.graphqlUrl });
+  const { sui } = getNetworkConfig();
+  let client = graphqlClients.get(sui.graphqlUrl);
+  if (!client) {
+    client = new SuiGraphQLClient({ network: sui.tier, url: sui.graphqlUrl });
+    graphqlClients.set(sui.graphqlUrl, client);
   }
-  return graphqlClient;
+  return client;
 }
 
 /** Reads the chain identifier and latest checkpoint, to prove the configured endpoints are reachable. */

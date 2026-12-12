@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SuiClientProvider, WalletProvider } from "@mysten/dapp-kit";
 import { getJsonRpcFullnodeUrl } from "@mysten/sui/jsonRpc";
 import { TooltipProvider } from "@radix-ui/react-tooltip";
-import { ReactNode, useState } from "react";
+import { ReactNode, useState, useSyncExternalStore } from "react";
 import { Toaster } from "sonner";
 import { WagmiProvider } from "wagmi";
 
@@ -27,7 +27,12 @@ const networks = {
   [suiTier]: { url: getJsonRpcFullnodeUrl(suiTier), network: suiTier },
 };
 
-export function Providers({ children }: { children: ReactNode }) {
+const noopSubscribe = () => () => undefined;
+
+export function Providers({ children, clientOnly = false }: { children: ReactNode; clientOnly?: boolean }) {
+  // True only after hydration. With clientOnly (the user chose a network other than the server default), the app
+  // waits for it, so every component reads the chosen network from its very first render.
+  const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -47,7 +52,7 @@ export function Providers({ children }: { children: ReactNode }) {
               <TooltipProvider delayDuration={200} skipDelayDuration={100}>
                 <ArcProfileBinding />
                 <ArcAutoSwitch />
-                {children}
+                {clientOnly && !mounted ? <div className="min-h-screen bg-background" aria-busy="true" /> : children}
               </TooltipProvider>
             </WalletProvider>
           </SuiClientProvider>

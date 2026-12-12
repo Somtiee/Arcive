@@ -1,12 +1,13 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
 import { getNetworkConfig } from "@/lib/config/networks";
+import { withRequestNetwork } from "@/lib/config/request-network";
 
 /**
  * Public network profile summary. Safe: everything returned is already in the client bundle through
  * NEXT_PUBLIC_* resolution; this route exists so client code can read a stable, typed shape.
  */
-export async function GET() {
+async function handle() {
   const config = getNetworkConfig();
   return NextResponse.json({
     label: config.label,
@@ -32,4 +33,9 @@ export async function GET() {
       packageId: config.contract.packageId,
     },
   });
+}
+
+/** Runs on the network the requesting user chose (see lib/config/request-network.ts). */
+export function GET(request: NextRequest) {
+  return withRequestNetwork(request, () => handle());
 }

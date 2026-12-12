@@ -38,7 +38,10 @@ export function evaluateMarketplaceCapabilities(profile: StorageProfile = getSto
     ? { state: "available", reason: null }
     : {
         state: "unavailable",
-        reason: `ArciveMarketplace is not deployed on Arc ${profile.tier}. Set NEXT_PUBLIC_ARCIVE_MARKETPLACE_${profile.tier.toUpperCase()} or deploy the contract (see docs/ARC-PAYMENTS.md).`,
+        reason:
+          profile.tier === "mainnet"
+            ? "The Access Marketplace is coming to Arc Mainnet. It works today on Testnet."
+            : "The Access Marketplace contract is not configured for Arc Testnet on this deployment.",
       };
 
   // Paid private listings require the storage tier to support private storage.

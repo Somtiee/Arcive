@@ -165,7 +165,7 @@ function SidebarFooter() {
       <p>
         {getStorageProfile().privateStorageSupported
           ? "Private files are encrypted with Seal before upload. Public files can be read by anyone with the blob ID."
-          : "Mainnet files are public: anyone with the blob ID can read them. Private storage is off on Mainnet."}
+          : "Mainnet files are public: anyone with the blob ID can read them. Private files on Mainnet are coming soon."}
       </p>
     </div>
   );

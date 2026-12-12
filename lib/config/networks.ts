@@ -23,6 +23,11 @@
  *
  * Note for Next.js: NEXT_PUBLIC_* variables are inlined at build time only when referenced literally,
  * so every variable below is read with a literal `process.env.NAME` expression.
+ *
+ * Runtime switch: the build profile is only the default. A user can switch the whole app (both chains
+ * together, never mixed) between Testnet and Mainnet; the choice is kept in the `arcive-network` cookie so
+ * browser code and server routes agree, and the page reloads so every client starts on the new network.
+ * Per-chain and endpoint overrides from the environment apply only to the build profile's own tier.
  */
 
 export type NetworkTier = "mainnet" | "testnet";
@@ -233,10 +238,32 @@ function capitalize(tier: NetworkTier) {
   return tier === "mainnet" ? "Mainnet" : "Testnet";
 }
 
-export function resolveNetworkConfig(): ArciveNetworkConfig {
-  const profile = parseTier(process.env.NEXT_PUBLIC_ARCIVE_NETWORK, "NEXT_PUBLIC_ARCIVE_NETWORK") ?? "mainnet";
-  const arcTier = parseTier(process.env.NEXT_PUBLIC_ARC_NETWORK, "NEXT_PUBLIC_ARC_NETWORK") ?? profile;
-  const suiTier = parseTier(process.env.NEXT_PUBLIC_SUI_NETWORK, "NEXT_PUBLIC_SUI_NETWORK") ?? profile;
+/** Cookie that carries the user's network choice to browser code and to server routes. */
+export const NETWORK_COOKIE = "arcive-network";
+
+/** The tier this deployment was built for (NEXT_PUBLIC_ARCIVE_NETWORK), used when the user has not chosen. */
+export function getDefaultTier(): NetworkTier {
+  return parseTier(process.env.NEXT_PUBLIC_ARCIVE_NETWORK, "NEXT_PUBLIC_ARCIVE_NETWORK") ?? "mainnet";
+}
+
+/** Parses a cookie value; anything other than "mainnet" / "testnet" means "no choice". */
+export function tierFromCookieValue(raw: string | undefined | null): NetworkTier | null {
+  const value = raw?.trim().toLowerCase();
+  return value === "mainnet" || value === "testnet" ? value : null;
+}
+
+/**
+ * Builds the configuration for a profile. With no argument this is the build profile, honouring the per-chain
+ * and endpoint overrides in the environment. A runtime choice selects both chains on one tier; environment
+ * overrides are applied only when that tier is the build profile, so a Testnet RPC override can never leak
+ * into a Mainnet session (or the reverse).
+ */
+export function resolveNetworkConfig(choice?: NetworkTier): ArciveNetworkConfig {
+  const buildProfile = getDefaultTier();
+  const profile = choice ?? buildProfile;
+  const envApplies = profile === buildProfile;
+  const arcTier = (!choice && parseTier(process.env.NEXT_PUBLIC_ARC_NETWORK, "NEXT_PUBLIC_ARC_NETWORK")) || profile;
+  const suiTier = (!choice && parseTier(process.env.NEXT_PUBLIC_SUI_NETWORK, "NEXT_PUBLIC_SUI_NETWORK")) || profile;
   const isMixed = arcTier !== suiTier;
 
   if (isMixed && process.env.NEXT_PUBLIC_ALLOW_MIXED_NETWORKS !== "true") {
@@ -245,38 +272,35 @@ export function resolveNetworkConfig(): ArciveNetworkConfig {
         `assets. Use one tier for both, or set NEXT_PUBLIC_ALLOW_MIXED_NETWORKS=true to run them mixed on purpose.`,
     );
   }
+  const env = (value: string | undefined) => (envApplies ? value?.trim() || undefined : undefined);
 
   const suiDefaults = SUI_NETWORKS[suiTier];
   const sui: SuiNetworkConfig = {
     ...suiDefaults,
-    grpcUrl: stripTrailingSlash(process.env.NEXT_PUBLIC_SUI_GRPC_URL?.trim() || suiDefaults.grpcUrl),
-    graphqlUrl: process.env.NEXT_PUBLIC_SUI_GRAPHQL_URL?.trim() || suiDefaults.graphqlUrl,
+    grpcUrl: stripTrailingSlash(env(process.env.NEXT_PUBLIC_SUI_GRPC_URL) || suiDefaults.grpcUrl),
+    graphqlUrl: env(process.env.NEXT_PUBLIC_SUI_GRAPHQL_URL) || suiDefaults.graphqlUrl,
   };
 
   const walrusDefaults = WALRUS_NETWORKS[suiTier];
-  const fallbackOverride = parseList(process.env.NEXT_PUBLIC_WALRUS_FALLBACK_AGGREGATORS);
+  const fallbackOverride = parseList(env(process.env.NEXT_PUBLIC_WALRUS_FALLBACK_AGGREGATORS));
   const walrus: WalrusNetworkConfig = {
     ...walrusDefaults,
-    aggregatorUrl: stripTrailingSlash(
-      process.env.NEXT_PUBLIC_WALRUS_AGGREGATOR_URL?.trim() || walrusDefaults.aggregatorUrl,
-    ),
+    aggregatorUrl: stripTrailingSlash(env(process.env.NEXT_PUBLIC_WALRUS_AGGREGATOR_URL) || walrusDefaults.aggregatorUrl),
     fallbackAggregatorUrls: (fallbackOverride.length > 0 ? fallbackOverride : walrusDefaults.fallbackAggregatorUrls).map(
       stripTrailingSlash,
     ),
-    uploadRelayUrl: stripTrailingSlash(
-      process.env.NEXT_PUBLIC_WALRUS_UPLOAD_RELAY_URL?.trim() || walrusDefaults.uploadRelayUrl,
-    ),
+    uploadRelayUrl: stripTrailingSlash(env(process.env.NEXT_PUBLIC_WALRUS_UPLOAD_RELAY_URL) || walrusDefaults.uploadRelayUrl),
   };
 
   const contract: ArciveContractConfig = {
-    packageId: process.env.NEXT_PUBLIC_DECENDRIVE_PACKAGE_ID?.trim() ?? "",
+    packageId: env(process.env.NEXT_PUBLIC_DECENDRIVE_PACKAGE_ID) ?? "",
     legacyPackageIds: CONTRACT_LEGACY_PACKAGES[suiTier],
   };
 
   const arcDefaults = ARC_NETWORKS[arcTier];
   const arc: ArcNetworkConfig = {
     ...arcDefaults,
-    rpcUrl: process.env.NEXT_PUBLIC_ARC_RPC_URL?.trim() || arcDefaults.rpcUrl,
+    rpcUrl: env(process.env.NEXT_PUBLIC_ARC_RPC_URL) || arcDefaults.rpcUrl,
   };
   const label = isMixed
     ? `${arc.name} + Sui/Walrus ${capitalize(suiTier)} (mixed)`
@@ -285,12 +309,39 @@ export function resolveNetworkConfig(): ArciveNetworkConfig {
   return { arc, sui, walrus, contract, isMixed, label };
 }
 
-let cached: ArciveNetworkConfig | null = null;
+const byChoice = new Map<NetworkTier | "build", ArciveNetworkConfig>();
 
-/** The active network configuration. Resolved once per process (or browser session). */
-export function getNetworkConfig(): ArciveNetworkConfig {
-  if (!cached) {
-    cached = resolveNetworkConfig();
+/** Configuration for an explicit runtime choice (or the build profile when the choice is null). */
+export function getNetworkConfigFor(choice: NetworkTier | null): ArciveNetworkConfig {
+  const key = choice && choice !== getDefaultTier() ? choice : "build";
+  let config = byChoice.get(key);
+  if (!config) {
+    config = resolveNetworkConfig(key === "build" ? undefined : key);
+    byChoice.set(key, config);
   }
-  return cached;
+  return config;
+}
+
+/** The user's network choice as seen by browser code (null on the server, or when nothing was chosen). */
+export function readClientNetworkChoice(): NetworkTier | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${NETWORK_COOKIE}=([^;]*)`));
+  return tierFromCookieValue(match ? decodeURIComponent(match[1]) : null);
+}
+
+/**
+ * The active network configuration. In the browser it follows the user's choice; during server rendering it is
+ * the build profile (the root layout skips server rendering of the app when the two differ). API routes wrap their
+ * work in `withRequestNetwork` (lib/config/request-network.ts), so everything they call sees the user's choice.
+ */
+export function getNetworkConfig(): ArciveNetworkConfig {
+  if (typeof document === "undefined" && serverChoice) return getNetworkConfigFor(serverChoice());
+  return getNetworkConfigFor(readClientNetworkChoice());
+}
+
+let serverChoice: (() => NetworkTier | null) | null = null;
+
+/** Server only: lets lib/config/request-network.ts supply the current request's choice (request-scoped). */
+export function registerServerNetworkChoice(resolve: () => NetworkTier | null) {
+  serverChoice = resolve;
 }

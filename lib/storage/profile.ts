@@ -43,8 +43,8 @@ export class NetworkMismatchError extends Error {
 }
 
 const MAINNET_PRIVATE_REASON =
-  "Mainnet private storage is scheduled for ARCIVE v2. It requires a commercial Seal key-server " +
-  "credential and a server-side key proxy, which are in progress.";
+  "Private files on Mainnet are coming soon. They need Seal key-server access on Mainnet, which ARCIVE is " +
+  "setting up. Public uploads work today.";
 
 export function buildStorageProfile(config: ArciveNetworkConfig): StorageProfile {
   const tier = config.sui.tier;
@@ -65,13 +65,16 @@ export function buildStorageProfile(config: ArciveNetworkConfig): StorageProfile
   };
 }
 
-let cached: StorageProfile | null = null;
+const cached = new Map<string, StorageProfile>();
 
 export function getStorageProfile(): StorageProfile {
-  if (!cached) {
-    cached = buildStorageProfile(getNetworkConfig());
+  const config = getNetworkConfig();
+  let profile = cached.get(config.label);
+  if (!profile) {
+    profile = buildStorageProfile(config);
+    cached.set(config.label, profile);
   }
-  return cached;
+  return profile;
 }
 
 /** Throws when a record or request from one tier reaches code running on the other. */

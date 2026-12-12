@@ -24,7 +24,8 @@ import {
 } from "@/lib/arc/listing-discovery";
 import { getListingMetadata, useListingMetadataList } from "@/lib/arc/listing-metadata";
 import { isRecipientOnChain, matchesListingCommitment } from "@/lib/arc/access-check";
-import { verifyPurchaseOnChain } from "@/lib/arc/marketplace";
+import { tryMarketplaceAddress, verifyPurchaseOnChain } from "@/lib/arc/marketplace";
+import { MarketplaceUnavailable } from "@/components/marketplace/marketplace-unavailable";
 import { formatUsdcDisplay } from "@/lib/arc/payments";
 import {
   buildPurchaseKey,
@@ -49,13 +50,16 @@ export function SalesView({ pendingClaim }: { pendingClaim?: string | null }) {
   const metadataList = useListingMetadataList(tier, arcAddress ?? null);
   const purchases = usePurchases("seller", arcAddress ?? null);
 
+  const contractLive = tryMarketplaceAddress() !== null;
   const listings = useQuery({
     queryKey: ["marketplace", "my-listings", tier, arcAddress],
-    enabled: !!arcAddress,
+    enabled: !!arcAddress && contractLive,
     queryFn: () =>
       discoverRecentListings({ limit: 80, includeInactive: true, seller: arcAddress as `0x${string}` }),
     staleTime: 20_000,
   });
+
+  if (!contractLive) return <MarketplaceUnavailable />;
 
   if (!arcAddress) {
     return <EmptyState title="Connect your Arc wallet" description="Sign in with Arc to manage your listings and sales." />;

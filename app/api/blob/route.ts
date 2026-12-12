@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { getNetworkConfig } from "@/lib/config/networks";
+import { withRequestNetwork } from "@/lib/config/request-network";
 import { MAX_UPLOAD_BYTES } from "@/lib/storage/validation";
 
 // Fetching blobs server-side avoids browser CORS limits and lets us fail over between the configured
@@ -62,7 +63,7 @@ function looksLikeErrorBody(contentType: string | null) {
   return type.startsWith("text/") || type.includes("application/json");
 }
 
-export async function GET(request: NextRequest) {
+async function handle(request: NextRequest) {
   const blobId = request.nextUrl.searchParams.get("blobId");
   if (!blobId || !BLOB_ID_PATTERN.test(blobId)) {
     return NextResponse.json({ error: "Missing or invalid blobId" }, { status: 400 });
@@ -119,4 +120,9 @@ export async function GET(request: NextRequest) {
     { error: "Blob could not be retrieved from Walrus aggregators." },
     { status: sawNotFound ? 404 : 503 },
   );
+}
+
+/** Runs on the network the requesting user chose (see lib/config/request-network.ts). */
+export function GET(request: NextRequest) {
+  return withRequestNetwork(request, () => handle(request));
 }

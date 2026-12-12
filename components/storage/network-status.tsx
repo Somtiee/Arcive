@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckCircle2, CircleDashed, Loader2, ShieldCheck, XCircle } from "lucide-react";
+import * as React from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,8 +9,11 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { NetworkOptions, NetworkSwitch, NetworkSwitchDialog } from "@/components/network/network-switch";
+import type { NetworkTier } from "@/lib/config/networks";
 import { getNetworkConfig } from "@/lib/config/networks";
 import type { Capability } from "@/lib/storage/capabilities";
 import { formatDateTime } from "@/lib/storage/format";
@@ -45,8 +49,11 @@ export function NetworkStatusChip({ className }: { className?: string }) {
   const { capabilities, profile } = useStorageCapabilities();
   const config = getNetworkConfig();
   const testnet = profile.tier === "testnet";
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  const [target, setTarget] = React.useState<NetworkTier | null>(null);
   return (
-    <DropdownMenu>
+    <>
+    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
@@ -74,8 +81,19 @@ export function NetworkStatusChip({ className }: { className?: string }) {
         <CapabilityRow title="Public upload" capability={capabilities.publicUpload} />
         <CapabilityRow title="Private (Seal) upload" capability={capabilities.privateUpload} />
         <CapabilityRow title="Recipient sharing" capability={capabilities.recipientSharing} />
+        <DropdownMenuSeparator className="my-2" />
+        <p className="mb-2 text-xs font-medium text-muted-foreground">Switch network</p>
+        <NetworkOptions
+          compact
+          onPick={(tier) => {
+            setMenuOpen(false);
+            setTarget(tier);
+          }}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
+    <NetworkSwitchDialog target={target} onClose={() => setTarget(null)} />
+    </>
   );
 }
 
@@ -83,8 +101,8 @@ const FEATURES: { label: string; testnet: string; mainnet: string }[] = [
   { label: "Arc account and profile", testnet: "Arc Testnet (5042002)", mainnet: "Arc Mainnet (5042)" },
   { label: "Sui / Walrus network", testnet: "Sui Testnet, Walrus Testnet", mainnet: "Sui Mainnet, Walrus Mainnet" },
   { label: "Upload path", testnet: "Morse RecipientFile + Walrus upload relay", mainnet: "Morse RecipientFile + Walrus upload relay" },
-  { label: "Private files", testnet: "Seal encryption, Morse recipient policy", mainnet: "Off: needs Seal credentials and a verified end-to-end test" },
-  { label: "Sharing", testnet: "Add or remove recipients; Seal enforces it", mainnet: "Public files only: anyone with the blob ID can read them" },
+  { label: "Private files", testnet: "Seal encryption, Morse recipient policy", mainnet: "Coming soon: Seal encryption on Mainnet" },
+  { label: "Sharing", testnet: "Add or remove recipients; Seal enforces it", mainnet: "Public files for now: anyone with the blob ID can read them" },
   { label: "Confirmation", testnet: "Wallet approval per transaction", mainnet: "Explicit in-app confirmation, then wallet approval" },
 ];
 
@@ -94,6 +112,18 @@ export function NetworkPanel() {
   const mainnet = useMainnetSealStatus(profile.tier === "mainnet");
   return (
     <div className="flex flex-col gap-4">
+      <Card>
+        <CardHeader>
+          <CardTitle>Network</CardTitle>
+          <CardDescription>
+            Run ARCIVE on Testnet or Mainnet. Both chains always move together, and Testnet and Mainnet data never mix.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <NetworkSwitch />
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -145,7 +175,7 @@ export function NetworkPanel() {
         <CardHeader>
           <CardTitle>Network profiles</CardTitle>
           <CardDescription>
-            Each deployment runs one profile. Testnet and Mainnet data, wallets and file indexes never mix.
+            What each network supports today. Testnet and Mainnet data, wallets and file indexes never mix.
           </CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">
@@ -153,8 +183,8 @@ export function NetworkPanel() {
             <thead className="text-xs text-muted-foreground">
               <tr>
                 <th className="py-2 pr-4 font-medium" />
-                <th className={cn("py-2 pr-4 font-medium", profile.tier === "testnet" && "text-foreground")}>Testnet (v1)</th>
-                <th className={cn("py-2 font-medium", profile.tier === "mainnet" && "text-foreground")}>Mainnet (v2)</th>
+                <th className={cn("py-2 pr-4 font-medium", profile.tier === "testnet" && "text-foreground")}>Testnet</th>
+                <th className={cn("py-2 font-medium", profile.tier === "mainnet" && "text-foreground")}>Mainnet</th>
               </tr>
             </thead>
             <tbody>

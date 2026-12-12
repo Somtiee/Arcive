@@ -42,14 +42,18 @@ app/api/legacy/files          Read-only listing of DecenDrive files, without key
 
 ## Network profiles
 
-`NEXT_PUBLIC_ARCIVE_NETWORK` selects one profile per deployment:
+`NEXT_PUBLIC_ARCIVE_NETWORK` selects the default profile. Users switch at runtime (network chip or Network
+page); the choice is stored in the `arcive-network` cookie, the page reloads, browser code reads the cookie,
+and API routes run inside `withRequestNetwork` (`lib/config/request-network.ts`) so server-side Sui and Walrus
+calls use the same network. When the choice differs from the default, the root layout renders the app in the
+browser only, so no page paints with the wrong network.
 
 | | Hackathon Testnet | Mainnet |
 | --- | --- | --- |
 | Arc | Arc Testnet (5042002) | Arc Mainnet (5042) |
 | Sui / Walrus / Morse | Testnet | Mainnet |
 | Public upload | Yes | Yes, with explicit in-app confirmation |
-| Private (Seal) upload | Yes, after the live key-server check passes | Off in code |
+| Private (Seal) upload | Yes, after the live key-server check passes | Coming soon (off in code) |
 | Recipient sharing | Yes (Seal enforces it) | No: public files have no access control |
 
 Arc and Sui tiers can be overridden separately, but a mismatch throws unless
