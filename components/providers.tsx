@@ -12,9 +12,11 @@ import { WagmiProvider } from "wagmi";
 
 import { ArcProfileBinding } from "@/components/account/arc-profile-binding";
 import { ArcAutoSwitch } from "@/components/wallet/arc-auto-switch";
+import { ArciveKeyBridge } from "@/components/wallet/arcive-key-bridge";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import { getWagmiConfig } from "@/lib/arc/wagmi";
 import { getNetworkConfig } from "@/lib/config/networks";
+import { ARCIVE_KEY_WALLET_NAME } from "@/lib/sui/arcive-key";
 
 /**
  * dapp-kit 1.x only accepts JSON-RPC network configs. ARCIVE does not read or execute through it
@@ -48,10 +50,11 @@ export function Providers({ children, clientOnly = false }: { children: ReactNod
       <QueryClientProvider client={queryClient}>
         <WagmiProvider config={wagmiConfig} reconnectOnMount>
           <SuiClientProvider networks={networks} defaultNetwork={suiTier}>
-            <WalletProvider autoConnect={false}>
+            <WalletProvider autoConnect={false} preferredWallets={[ARCIVE_KEY_WALLET_NAME, "Slush"]}>
               <TooltipProvider delayDuration={200} skipDelayDuration={100}>
                 <ArcProfileBinding />
                 <ArcAutoSwitch />
+                <ArciveKeyBridge />
                 {clientOnly && !mounted ? <div className="min-h-screen bg-background" aria-busy="true" /> : children}
               </TooltipProvider>
             </WalletProvider>

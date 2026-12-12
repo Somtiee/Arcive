@@ -384,8 +384,13 @@ function SuiStep() {
         {!sui ? (
           <div>
             <div className="text-sm text-muted-foreground">
-              No Sui wallet connected yet. Connect any Sui wallet (Suiet, Slush, Nightly or
+              No Sui wallet connected yet. Connect any Sui wallet (Slush, Suiet, Nightly or
               another Wallet Standard wallet) on {suiTier}.
+            </div>
+            <div className="mt-2 text-sm text-muted-foreground">
+              <strong className="text-foreground">No Sui wallet?</strong> Choose <strong className="text-foreground">ARCIVE Key</strong>:
+              your Arc wallet signs one message and ARCIVE creates a Sui key for you, in this browser. Only sign it on
+              ARCIVE, and keep small amounts on it. You can export it later in Settings.
             </div>
             <div className="mt-3">
               <ConnectModal
