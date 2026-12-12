@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { formatUsdcDisplay } from "@/lib/arc/payments";
 import type { DiscoveredListing } from "@/lib/arc/listing-discovery";
+import { describeListingFile, useListingFile } from "@/lib/arc/listing-file";
 import type { ListingMetadata } from "@/lib/arc/listing-metadata";
 import { shortenAddress } from "@/lib/utils";
 
@@ -21,8 +22,11 @@ type Props = {
 
 export function ListingCard({ listing, meta, onOpen }: Props) {
   const title = meta?.title || `Listing #${listing.listingId.toString()}`;
-  const description = meta?.description ?? "No description provided by the seller.";
-  const encrypted = meta?.encryption === "seal";
+  // Without the seller's notes (they live in the seller's browser), describe the file found on Sui.
+  const file = useListingFile(listing).data ?? null;
+  const description =
+    meta?.description || (file ? `${describeListingFile(file)} on Walrus.` : "No description provided by the seller.");
+  const encrypted = file ? file.encrypted : meta?.encryption === "seal";
   return (
     <Card interactive className="flex cursor-pointer flex-col overflow-hidden" onClick={onOpen}>
       <div className="relative aspect-[16/10] w-full overflow-hidden bg-gradient-to-br from-primary/10 via-surface to-accent/10">

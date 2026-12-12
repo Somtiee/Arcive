@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Loader2, UserPlus, Store } from "lucide-react";
+import { CheckCircle2, Globe, Loader2, Lock, Receipt, UserPlus, Store } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useAccount } from "wagmi";
@@ -24,7 +24,8 @@ import {
 } from "@/lib/arc/listing-discovery";
 import { getListingMetadata, useListingMetadataList } from "@/lib/arc/listing-metadata";
 import { isRecipientOnChain, matchesListingCommitment } from "@/lib/arc/access-check";
-import { tryMarketplaceAddress, verifyPurchaseOnChain } from "@/lib/arc/marketplace";
+import { describeListingFile, useListingFile } from "@/lib/arc/listing-file";
+import { readListing, readPurchase, readSellerHistory, tryMarketplaceAddress, verifyPurchaseOnChain, type Purchase } from "@/lib/arc/marketplace";
 import { MarketplaceUnavailable } from "@/components/marketplace/marketplace-unavailable";
 import { formatUsdcDisplay } from "@/lib/arc/payments";
 import {
@@ -68,6 +69,13 @@ export function SalesView({ pendingClaim }: { pendingClaim?: string | null }) {
   return (
     <div className="flex flex-col gap-6">
       <PendingClaimImporter initialClaim={pendingClaim ?? null} />
+
+      <section>
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+          <Receipt className="h-4 w-4" /> Sales on Arc
+        </h2>
+        <OnChainSales seller={arcAddress as `0x${string}`} tier={tier} />
+      </section>
 
       <section>
         <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
@@ -365,4 +373,68 @@ function PendingClaimImporter({ initialClaim }: { initialClaim: string | null })
 
 function extractClaim(input: string): string {
   return extractClaimFromText(input);
+}
+
+/** Every sale the marketplace contract recorded for this seller, newest first, read from Arc. */
+function OnChainSales({ seller, tier }: { seller: `0x${string}`; tier: string }) {
+  const sales = useQuery({
+    queryKey: ["marketplace", "seller-sales", tier, seller],
+    queryFn: async () => {
+      const ids = await readSellerHistory(seller, 0n, 50n);
+      const rows = await Promise.all(ids.map(async (id) => ({ id, purchase: await readPurchase(id) })));
+      return rows.sort((a, b) => b.purchase.purchasedAt.getTime() - a.purchase.purchasedAt.getTime());
+    },
+    staleTime: 20_000,
+    refetchInterval: 30_000,
+  });
+  if (sales.isLoading) {
+    return (
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" /> Reading your sales from Arc…
+      </div>
+    );
+  }
+  if (sales.isError) return <p className="text-sm text-destructive">Could not read your sales from Arc. Try again shortly.</p>;
+  if (!sales.data || sales.data.length === 0) {
+    return <EmptyState title="No sales yet" description="Purchases of your listings appear here as soon as they settle on Arc." />;
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      {sales.data.map(({ id, purchase }) => (
+        <OnChainSaleRow key={id.toString()} id={id} purchase={purchase} />
+      ))}
+    </div>
+  );
+}
+
+function OnChainSaleRow({ id, purchase }: { id: bigint; purchase: Purchase }) {
+  const listing = useQuery({
+    queryKey: ["arc-listing", getNetworkConfig().arc.tier, purchase.listingId.toString()],
+    queryFn: () => readListing(purchase.listingId),
+    staleTime: 60_000,
+  });
+  const file = useListingFile(listing.data ?? null).data ?? null;
+  const when = purchase.purchasedAt;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-surface p-3 text-xs">
+      <div className="min-w-0">
+        <div className="text-sm text-foreground">
+          Sale #{id.toString()} · Listing #{purchase.listingId.toString()} · {formatUsdcDisplay(purchase.price)}
+        </div>
+        <div className="text-muted-foreground">
+          Buyer <code className="font-mono">{shortenAddress(purchase.buyer)}</code> · {when.toLocaleString()}
+          {file ? <> · {describeListingFile(file)}</> : null}
+        </div>
+      </div>
+      {file && !file.encrypted ? (
+        <Badge variant="success">
+          <Globe className="mr-1 h-3 w-3" /> Public file: the buyer downloads it directly
+        </Badge>
+      ) : file ? (
+        <Badge variant="primary">
+          <Lock className="mr-1 h-3 w-3" /> Encrypted: authorise the buyer from their claim
+        </Badge>
+      ) : null}
+    </div>
+  );
 }

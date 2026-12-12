@@ -1,6 +1,7 @@
 "use client";
 
-import { Download, Loader2, ShieldCheck } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Download, Globe, Loader2, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 import { toast } from "sonner";
@@ -10,10 +11,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Badge } from "@/components/ui/badge";
+import { PublicDownloadButton } from "@/components/marketplace/public-download-button";
 import { SettlementStatusBadge } from "@/components/payments/listing-status-badge";
 import { findPurchasedFileAccess } from "@/lib/arc/access-check";
 import { buildClaimShareUrl, encodeSignedClaim } from "@/lib/arc/access-claim";
-import { verifyPurchaseOnChain } from "@/lib/arc/marketplace";
+import { describeListingFile, useListingFile } from "@/lib/arc/listing-file";
+import { readListing, verifyPurchaseOnChain } from "@/lib/arc/marketplace";
 import { formatUsdcDisplay } from "@/lib/arc/payments";
 import { arcTxExplorerUrl } from "@/lib/arc/transactions";
 import {
@@ -86,6 +89,28 @@ function PurchaseRow({ purchase }: { purchase: PurchaseRecord }) {
   const { address: arcAddress } = useAccount();
   const [signing, setSigning] = React.useState(false);
   const [checking, setChecking] = React.useState(false);
+
+  // Public files need no Sui authorisation: find the listed file on chain and let the buyer download it.
+  const listing = useQuery({
+    queryKey: ["arc-listing", purchase.tier, purchase.listingId],
+    queryFn: () => readListing(BigInt(purchase.listingId)),
+    staleTime: 60_000,
+  });
+  const fileQuery = useListingFile(listing.data ?? null);
+  const publicFile = fileQuery.data && !fileQuery.data.encrypted && fileQuery.data.blobMatchesListing ? fileQuery.data : null;
+  const paid = !!purchase.arcTxHash && purchase.state !== "payment_failed" && purchase.state !== "awaiting_payment";
+  React.useEffect(() => {
+    if (!publicFile || !paid || !arcAddress) return;
+    if (purchase.state !== "payment_confirmed" && purchase.state !== "access_pending" && purchase.state !== "authorization_failed") return;
+    transitionPurchase(
+      "buyer",
+      arcAddress,
+      purchase.key,
+      "access_granted",
+      { morseFileId: publicFile.morseFileId },
+      "Public file on Walrus: no Sui authorisation needed.",
+    );
+  }, [publicFile, paid, arcAddress, purchase.key, purchase.state]);
 
   async function checkAccess() {
     if (!arcAddress || !purchase.arcTxHash || !purchase.buyerSuiAddress) {
@@ -166,7 +191,13 @@ function PurchaseRow({ purchase }: { purchase: PurchaseRecord }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <Badge variant="muted">{stateLabel(purchase.state)}</Badge>
+        {publicFile && paid ? (
+          <Badge variant="warning">
+            <Globe className="mr-1 h-3 w-3" /> Public file · {describeListingFile(publicFile)}
+          </Badge>
+        ) : (
+          <Badge variant="muted">{stateLabel(purchase.state)}</Badge>
+        )}
         {purchase.arcTxHash ? (
           <a className="text-primary underline" href={arcTxExplorerUrl(purchase.arcTxHash)} target="_blank" rel="noreferrer noopener">
             Arc tx
@@ -177,6 +208,12 @@ function PurchaseRow({ purchase }: { purchase: PurchaseRecord }) {
         ) : null}
       </div>
 
+      {publicFile && paid ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <PublicDownloadButton file={publicFile} listingId={purchase.listingId} />
+          <span className="text-xs text-muted-foreground">Public on Walrus, so no seller step is needed. Checked against the listing on Arc.</span>
+        </div>
+      ) : (
       <div className="flex flex-wrap gap-2">
         {purchase.state === "payment_confirmed" || purchase.state === "access_pending" ? (
           <Button size="sm" onClick={regenerateClaim} disabled={signing}>
@@ -199,6 +236,7 @@ function PurchaseRow({ purchase }: { purchase: PurchaseRecord }) {
           </Button>
         ) : null}
       </div>
+      )}
     </Card>
   );
 }

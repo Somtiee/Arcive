@@ -1,11 +1,12 @@
 "use client";
 
-import { Lock, Globe, Loader2 } from "lucide-react";
+import { CheckCircle2, Globe, Loader2, Lock } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useAccount, useChainId } from "wagmi";
 
 import { CATEGORY_LABEL } from "@/components/marketplace/category";
+import { PublicDownloadButton } from "@/components/marketplace/public-download-button";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +15,7 @@ import { PurchaseSummary } from "@/components/payments/purchase-summary";
 import { useSignAccessClaim } from "@/lib/arc/use-access-claim";
 import { encodeSignedClaim, buildClaimShareUrl } from "@/lib/arc/access-claim";
 import type { DiscoveredListing } from "@/lib/arc/listing-discovery";
+import { describeListingFile, useListingFile } from "@/lib/arc/listing-file";
 import type { ListingMetadata } from "@/lib/arc/listing-metadata";
 import { readListing, type Purchase } from "@/lib/arc/marketplace";
 import { formatUsdcDisplay } from "@/lib/arc/payments";
@@ -57,8 +59,12 @@ export function ListingDetailDialog({
   const [confirmed, setConfirmed] = React.useState<(Purchase & { hash: `0x${string}` }) | null>(null);
   const [signing, setSigning] = React.useState(false);
 
+  const fileQuery = useListingFile(listing);
+  const file = fileQuery.data ?? null;
   const title = meta?.title || `Listing #${listing.listingId.toString()}`;
-  const encrypted = meta?.encryption === "seal";
+  // The seller's notes are only in the seller's browser; the on-chain file record is the source of truth.
+  const encrypted = file ? file.encrypted : meta?.encryption === "seal";
+  const isPublic = file ? !file.encrypted : meta?.encryption === "none";
   const sellerIsSelf = arcAddress && arcAddress.toLowerCase() === listing.seller.toLowerCase();
 
   async function confirmPurchase() {
@@ -86,7 +92,7 @@ export function ListingDetailDialog({
       buyerArcAddress: arcAddress.toLowerCase(),
       sellerArcAddress: listing.seller.toLowerCase(),
       priceWei: fresh.price.toString(),
-      morseFileId: meta?.morseFileId ?? null,
+      morseFileId: meta?.morseFileId ?? file?.morseFileId ?? null,
       buyerSuiAddress: profile.linkedSui.address,
       suiAuthorizationDigest: null,
       state: "awaiting_payment",
@@ -112,6 +118,17 @@ export function ListingDetailDialog({
         ],
       });
       removePurchase("buyer", arcAddress, draftKey);
+      if (isPublic && file) {
+        // A public file needs no Sui authorisation: the buyer downloads it straight from Walrus.
+        transitionPurchase(
+          "buyer",
+          arcAddress,
+          buildPurchaseKey(tier, result.listingId.toString(), result.hash, arcAddress),
+          "access_granted",
+          { morseFileId: file.morseFileId },
+          "Public file on Walrus: no Sui authorisation needed.",
+        );
+      }
       setConfirmed(result);
       toast.success("Payment confirmed on Arc.");
     } catch (err) {
@@ -151,7 +168,7 @@ export function ListingDetailDialog({
   const settlement = state.status === "error"
     ? "failed"
     : state.status === "success"
-      ? signedPayload ? "access-pending" : "payment-confirmed"
+      ? isPublic && file ? "access-granted" : signedPayload ? "access-pending" : "payment-confirmed"
       : state.status === "pending"
         ? "payment-pending"
         : state.status === "awaiting_signature"
@@ -186,30 +203,48 @@ export function ListingDetailDialog({
             </Badge>
           )}
           {meta ? <Badge variant="outline">{CATEGORY_LABEL[meta.category]}</Badge> : null}
-          <SettlementStatusBadge status={settlement} />
+          {file?.blobMatchesListing ? (
+            <Badge variant="success">
+              <CheckCircle2 className="mr-1 h-3 w-3" /> File matches the listing on Arc
+            </Badge>
+          ) : null}
+          {state.status !== "idle" ? <SettlementStatusBadge status={settlement} /> : null}
         </div>
 
         <p className="text-sm text-muted-foreground">
-          {meta?.description || "No description provided by the seller."}
+          {meta?.description ||
+            (file ? `${describeListingFile(file)} on Walrus. The seller added no description.` : "No description provided by the seller.")}
         </p>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <KV label="Seller">{shortenAddress(listing.seller)}</KV>
           <KV label="Price">{formatUsdcDisplay(listing.price)}</KV>
-          <KV label="Storage network">{meta?.encryption === "seal" ? "Walrus + Seal" : "Walrus (public)"}</KV>
-          <KV label="Content digest">
-            <code className="truncate font-mono text-[11px]">{listing.contentDigest}</code>
+          <KV label="Storage">{encrypted ? "Walrus + Seal (encrypted)" : "Walrus (public)"}</KV>
+          <KV label="File">
+            {file ? describeListingFile(file) : fileQuery.isLoading ? "Looking it up on Sui…" : "Not found in recent Sui records"}
+          </KV>
+          <KV label="Content digest" wide>
+            <code className="block break-all font-mono text-[11px]">{listing.contentDigest}</code>
           </KV>
         </div>
 
         <div className="rounded-md border border-border p-3">
           <h4 className="mb-2 text-sm font-semibold">What you receive</h4>
-          <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
-            <li>Payment settles atomically to the seller on Arc {tier}.</li>
-            <li>Your Sui wallet is then added as a recipient on Morse so Seal releases the decryption key.</li>
-            <li>Access is confirmed per-purchase on both chains; neither step is guessed.</li>
-            <li>Nothing is refunded by the contract. If Sui authorisation never arrives, contact the seller.</li>
-          </ul>
+          {isPublic ? (
+            <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+              <li>Your USDC goes straight to the seller on Arc {tier}, recorded on chain.</li>
+              <li>The file is public on Walrus, so you can download it here right after paying. ARCIVE checks it against the listing on Arc.</li>
+              <li>Public means anyone with its Walrus blob ID can read it: you are paying the creator, not unlocking encryption.</li>
+              <li>The contract does not refund payments.</li>
+            </ul>
+          ) : (
+            <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+              <li>Your USDC goes straight to the seller on Arc {tier}, recorded on chain.</li>
+              <li>The seller then adds your Sui wallet as a recipient on Morse, so Seal releases the decryption key.</li>
+              <li>Access is confirmed per purchase on both chains; neither step is guessed.</li>
+              <li>The contract does not refund payments. If Sui access never arrives, contact the seller.</li>
+            </ul>
+          )}
         </div>
 
         <PurchaseSummary listing={listing} />
@@ -228,6 +263,19 @@ export function ListingDetailDialog({
               <>Pay {formatUsdcDisplay(listing.price)}</>
             )}
           </Button>
+        ) : isPublic && file ? (
+          <div className="flex flex-col gap-2 rounded-md border border-success/30 bg-success/10 p-3">
+            <p className="text-sm font-medium text-foreground">Payment confirmed on Arc. Your file is ready.</p>
+            <p className="text-xs text-muted-foreground">
+              It stays in My purchases, where you can download it again at any time.
+            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <PublicDownloadButton file={file} listingId={listing.listingId.toString()} title={meta?.title} />
+              <a className="text-xs text-primary underline" href={arcTxExplorerUrl(state.hash)} target="_blank" rel="noreferrer noopener">
+                View Arc transaction
+              </a>
+            </div>
+          </div>
         ) : signedPayload ? (
           <AccessClaimShared encoded={signedPayload} />
         ) : (
@@ -262,9 +310,9 @@ export function ListingDetailDialog({
   );
 }
 
-function KV({ label, children }: { label: string; children: React.ReactNode }) {
+function KV({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) {
   return (
-    <div className="rounded-md border border-border p-3">
+    <div className={`min-w-0 rounded-md border border-border p-3${wide ? " sm:col-span-2" : ""}`}>
       <div className="text-[11px] uppercase tracking-wider text-muted-foreground">{label}</div>
       <div className="mt-1 text-sm text-foreground">{children}</div>
     </div>
@@ -279,7 +327,7 @@ function AccessClaimShared({ encoded }: { encoded: string }) {
       <p className="text-muted-foreground">
         Send this link to the seller. It links your Arc and Sui addresses, signed by both wallets. It contains no keys or file data.
       </p>
-      <code className="block truncate rounded-md border border-border bg-surface p-2 font-mono">{url}</code>
+      <code className="block max-h-24 overflow-y-auto break-all rounded-md border border-border bg-surface p-2 font-mono">{url}</code>
       <div className="flex gap-2">
         <Button
           size="sm"
