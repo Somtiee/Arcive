@@ -2,236 +2,316 @@
 
 **Private storage. Programmable access. Verifiable payments.**
 
-ARCIVE is a wallet-native drive where your file lives on Walrus, your access policy lives on
-Sui through Seal, and anyone can pay you for a file on Arc with USDC. The payment and the
-access authorization are independent and both auditable on chain.
+ARCIVE is a wallet-native drive where people sell access to their files for USDC. The file lives on
+**Walrus**, it is registered on **Sui** through **Morse**, private files are encrypted with **Seal**, and
+the buyer pays the creator on **Arc**. Every step leaves a record on chain, and anyone can re-check it.
 
-ARCIVE v1 (Testnet) is live. Mainnet (v2) is in progress.
+**Live on Arc Mainnet and Walrus Mainnet.** A real file was uploaded, listed and sold there on
+12 December 2026 (proof below).
+
+| | |
+|---|---|
+| Live app | **https://arcivev1.vercel.app** |
+| Source | https://github.com/Somtiee/Arcive |
+| Built for | The Arc + Walrus Challenge: move USDC on Arc, store content on Walrus through Morse |
+
+![ARCIVE: pay in USDC on Arc, store on Walrus](docs/media/arcive-demo.png)
 
 ---
 
-## Problem
+## Contents
 
-Cloud drives make the provider the account. If the provider fails, is subpoenaed, or decides
-to change the terms, the files and the sharing policy go with them. Web3 storage fixes the
-storage layer but usually leaves access control, identity and payment to a server somewhere.
+1. [The problem](#the-problem)
+2. [What ARCIVE does](#what-arcive-does)
+3. [Proof: live on Mainnet](#proof-live-on-mainnet)
+4. [Features](#features)
+5. [How it works](#how-it-works)
+6. [How we built it](#how-we-built-it)
+7. [Testing and quality](#testing-and-quality)
+8. [Run it yourself](#run-it-yourself)
+9. [Security and known limits](#security-and-known-limits)
+10. [Documentation](#documentation)
 
-## Solution
+---
 
-ARCIVE separates every concern and gives each one to the chain that already does it well:
+## The problem
 
-| Concern            | Where it lives             | Why                                                   |
-| ------------------ | -------------------------- | ----------------------------------------------------- |
-| Identity           | **Arc** wallet (EVM)       | Pays with native USDC; one familiar signer            |
-| Linked identity    | **Sui** wallet             | Owns storage objects and signs access claims          |
-| Storage            | **Walrus**                 | Content-addressed, decentralised blob store on Sui    |
-| Upload gateway     | **Morse SDK**              | Handles chunking, erasure coding and envelope writes  |
-| Encryption         | **Seal**                   | Threshold key servers; recipient-set Move policies    |
-| Payment            | **Arc** `ArciveMarketplace`| Non-custodial USDC payment with an on-chain `Purchased` event |
-| Verification       | **Verification Centre**    | Live, read-only re-check of every step with sources   |
+A cloud drive makes the provider the account. If the provider shuts down, gets a legal order or
+changes its terms, your files and every sharing rule go with them. Selling access to a file is worse:
+a platform holds the file, takes the payment, decides who gets in and keeps a cut.
 
-## Core features
+Decentralised storage solves where the bytes live. It usually leaves the rest to a server: who you
+are, who may open the file, and whether someone paid.
 
-- Private file upload: Morse encrypts with Seal and stores the ciphertext on Walrus.
-- Paid marketplace: seller creates a listing, buyer pays USDC on Arc, buyer signs a dual
-  (Sui + Arc) access claim, seller authorises on Sui.
-- Verification Centre: for any file or purchase, re-runs the checks live and shows the
-  on-chain sources (no cached "verified" badges).
-- Activity timeline: your Arc marketplace events plus your local app index, side by side.
-- Receipts: a privacy-scrubbed, reverifiable JSON receipt shareable by URL.
+## What ARCIVE does
 
-## Architecture
+ARCIVE hands each job to the network that already does it well, and keeps them independent so each
+can be checked on its own:
+
+| Job | Where it lives | Why there |
+|---|---|---|
+| Identity and payments | **Arc** wallet (EVM) | Native USDC, so you pay once, in dollars, with no swap |
+| Storage identity | A linked **Sui** wallet, or the built-in **ARCIVE key** | Owns storage objects and pays Walrus fees |
+| File registry | **Morse** on Sui | One on-chain record per file: owner, blob, recipients |
+| Content | **Walrus** | Decentralised, content-addressed blob storage |
+| Encryption | **Seal** | Threshold key servers; only listed Sui addresses can decrypt |
+| Sale and settlement | `ArciveMarketplace` on **Arc** | Non-custodial: USDC goes straight to the seller in one transaction |
+| Proof | **Verification Centre** and shareable receipts | Re-checks every step live against the chains, with sources |
+
+ARCIVE runs no database of its own and never holds a key, a file or a payment.
+
+## Proof: live on Mainnet
+
+These are real records made by the project owner's own wallets on 12 December 2026. Anyone can open
+them.
+
+| Step | Network | Record |
+|---|---|---|
+| Marketplace contract | Arc Mainnet (chain 5042) | [`0xd62AC61231B0237F46A942fB6d16F56eA66394C9`](https://explorer.arc.io/address/0xd62AC61231B0237F46A942fB6d16F56eA66394C9), deployed from the owner's wallet with the app's `/deploy` page, tx [`0xbdd5fbe5…690ac7`](https://explorer.arc.io/tx/0xbdd5fbe554566ff449447e814a92e40488d4210fbd12948af734c2ffc2690ac7) |
+| Upload | Sui Mainnet | Tx [`AbEhdxrG…yLyy1Q`](https://suiscan.xyz/mainnet/tx/AbEhdxrGJ63UWdd1Qb1N6YWKXVW7uYp1aT47f1yLyy1Q), signed by the seller's ARCIVE key |
+| Morse entry | Sui Mainnet | [`0x99099f6d…befca521`](https://suiscan.xyz/mainnet/object/0x99099f6d808338c2692e35a40161c6f7833a27e2a0093aa6e1ce86f9befca521) |
+| File | Walrus Mainnet | Blob [`N_mJirZkCxmozyTO47cH51Duf3aW1fv6vmGdL0ibIng`](https://aggregator.walrus-mainnet.walrus.space/v1/blobs/N_mJirZkCxmozyTO47cH51Duf3aW1fv6vmGdL0ibIng): a 384,717-byte PNG, the artwork "Tidal Archive No. 01" |
+| Listing #0 | Arc Mainnet | 0.1 USDC, public file. Tx [`0x8a2eec1f…a12a7a`](https://explorer.arc.io/tx/0x8a2eec1f4dc274a4d124452dd3e24bf586bd7c123fff2948cfb99f18b6a12a7a) |
+| Purchase #0 | Arc Mainnet | Tx [`0xe3dacd70…d2db5d`](https://explorer.arc.io/tx/0xe3dacd7015aded8dbe90f5773b44fa345703ffbae67a67360bc4456d74d2db5d), block 36025256: 0.1 USDC from the buyer, settled to the seller in the same transaction |
+
+How the pieces tie together: the listing stores `keccak256(blobId)` as its content digest and a hash
+of the Morse entry as its commitment. ARCIVE finds the Morse file on Sui from that commitment and
+checks that its Walrus blob hashes to the listing's digest before anyone pays. The app's public receipt
+page re-ran every check against Arc, Sui and Walrus Mainnet, and each came back verified.
+
+**Network status:**
+
+| | Testnet | Mainnet |
+|---|---|---|
+| Public files: upload, list, sell, download | Yes | **Yes, live** |
+| ARCIVE key and Wallet tab | Yes | Yes |
+| Private (Seal-encrypted) files and paid private access | Yes, end to end | Coming soon: needs Seal key-server access on Mainnet |
+
+Arc and Sui always switch together. ARCIVE never pairs Arc Mainnet with Walrus Testnet.
+
+## Features
+
+### Storage
+- **Upload to Walrus through Morse.** Every upload is read back from Walrus and checked before it
+  counts as done.
+- **Private files (Testnet):** Seal encrypts the file in your browser before anything leaves the
+  machine. Walrus only ever stores ciphertext.
+- **Public files:** stored as-is, and labelled honestly. Anyone with the blob ID can read a public file.
+- **Share, revoke, restore and trash**, with the recipient list kept on Sui by Morse.
+- **Recovery:** your files are rebuilt from the chain on a new device. No ARCIVE server keeps the list.
+
+### The ARCIVE key: no Sui wallet needed
+- Sign one message with your Arc wallet, and ARCIVE derives your own Sui key from that signature. It
+  is a normal Ed25519 Sui account.
+- It appears as "ARCIVE Key" in the list of Sui wallets, so the whole app works with only an Arc
+  wallet.
+- The same Arc wallet always gives the same key, on any device. No seed phrase is stored anywhere.
+- **Wallet tab:** see SUI and WAL balances, receive, send SUI or WAL, and view recent activity.
+- **Export** the private key, behind a clear warning, to import it into any Sui wallet.
+- **Unlink** it at once if you think it is exposed.
+- **Replace** it. ARCIVE derives key #2, then:
+  - moves your files' ownership, Walrus objects, WAL and SUI to it
+  - re-authorises your encrypted files
+  - re-links your profile
+
+  You can do this up to 32 times.
+
+### Access marketplace on Arc
+- **List a file** for a USDC price on the `ArciveMarketplace` contract.
+- **Buy** with one Arc transaction. The contract checks the exact price and refuses self-purchase,
+  then sends the USDC to the seller in the same transaction.
+- **Public files:** the buyer downloads at once, checked against the listing's on-chain digest.
+- **Private files:** paying unlocks nothing on its own. The buyer signs an access claim with both
+  wallets; the seller's app verifies the Arc purchase and authorises the buyer's Sui address on Morse.
+  Only then does Seal release the key, and only to that wallet.
+- **My purchases** and **My sales**, with every sale read back from the contract.
+
+### Verification
+- **Verification Centre:** for any file or purchase, it re-runs each check live and shows its source:
+  - Arc: the transaction, the marketplace event, the contract record, buyer, seller and settlement
+  - Sui: the Morse entry and who it authorises
+  - Walrus: the blob and its storage window
+  - Your browser: a decrypt test of your own files
+- **Shareable receipts:** a link anyone can open. The page re-verifies everything from the chain and
+  does not trust what the link claims. Wallet addresses are left out unless you choose to include them.
+- **Activity timeline:** your marketplace events from Arc alongside your own storage history.
+
+### Network and onboarding
+- **Switch Testnet and Mainnet in the app.** Wallets, storage clients and caches reset on each switch.
+- **Deploy your own marketplace** from `/deploy`, signed in your own wallet. It deploys the same
+  compiled contract the Foundry suite tests.
+- **Onboarding** connects the Arc wallet, sets up your profile and links Sui. The Sui wallet signs a
+  message naming your Arc account, and ARCIVE verifies that signature before linking.
+
+## How it works
 
 ```mermaid
 flowchart LR
-    U[User browser] -->|connect| ARC[Arc wallet]
-    U -->|connect| SUI[Sui wallet]
-    U -->|upload| MORSE[Morse SDK]
-    MORSE -->|Seal encrypt| SEAL[Seal key servers]
-    MORSE -->|store ciphertext| WAL[Walrus]
-    MORSE -->|register| SUIO[Sui: ARCIVE Move package]
-
-    B[Buyer] -->|USDC purchase| MKT[ArciveMarketplace on Arc]
-    MKT -->|Purchased event| AV[Arc verifier]
-    B -->|sign dual claim| S[Seller]
-    S -->|authorize recipient| SUIO
-    B -->|read blob| WAL
-    B -->|unseal key| SEAL
-
-    AV --> VC[Verification Centre]
-    SUIO --> VC
-    WAL --> VC
+    subgraph Arc
+      W[Arc wallet] -->|USDC purchase| MKT[ArciveMarketplace]
+      MKT -->|settles USDC| SELLER[Seller]
+    end
+    subgraph Sui
+      K[Sui wallet or ARCIVE key] -->|register file| MORSE[Morse registry]
+      MORSE -->|recipient policy| SEAL[Seal key servers]
+    end
+    W -. one signature derives .-> K
+    K -->|store blob| WAL[(Walrus)]
+    MKT -->|listing commits to blob and Morse entry| MORSE
+    VC[Verification Centre and receipts] --> MKT
+    VC --> MORSE
+    VC --> WAL
 ```
 
-### Cross-chain flow
+### Selling a public file (live on Mainnet)
+1. The creator uploads. Morse registers the file on Sui and Walrus stores the bytes.
+2. The creator lists it on Arc. The listing stores two hashes: one of the Walrus blob ID and one of
+   the Morse entry.
+3. A buyer opens the listing. ARCIVE finds the Morse file on Sui from the commitment and checks that
+   its blob matches the listing.
+4. The buyer pays. `ArciveMarketplace` sends the USDC to the seller in the same transaction.
+5. The buyer downloads from Walrus, and ARCIVE checks the bytes against the blob ID.
 
-1. Seller uploads a private file. Morse encrypts it with Seal and writes the ciphertext to
-   Walrus. The seller records a Sui object that holds the recipient set.
-2. Seller creates an `ArciveMarketplace` listing on Arc with a USDC price and a commitment
-   to the Morse entry id.
-3. Buyer pays USDC on Arc. `ArciveMarketplace` emits `Purchased(buyer, seller, listingId,
-   purchaseId, price, feeBps)`.
-4. Buyer signs an access claim with their Sui wallet and their Arc wallet (dual signature).
-5. Seller verifies the Arc purchase on chain, checks the listing commitment, authorises the
-   buyer's Sui address in the ARCIVE Move package.
-6. Buyer fetches the ciphertext from Walrus, asks Seal to release the key, and decrypts
-   locally. The plaintext never leaves the browser.
-7. Either party can open the Verification Centre to re-run every check.
+### Selling a private file (Testnet)
+1. Seal encrypts the file in the creator's browser, and Walrus stores the ciphertext.
+2. The creator lists it on Arc, and the buyer pays.
+3. The buyer signs an access claim with their Arc wallet and their Sui wallet.
+4. The seller's app checks the purchase on Arc and the listing's commitment, then adds the buyer's Sui
+   address to the file on Morse.
+5. The buyer fetches the ciphertext, Seal releases the key to their wallet, and the file decrypts
+   locally. A wallet that was never authorised is refused.
 
-### Why the combination
+Payment on Arc and authorisation on Sui are deliberately separate. A purchase never silently unlocks
+a file, and the UI says so.
 
-- Arc gives a payment surface whose gas is denominated in USDC — the user pays once, in one
-  currency, without a swap.
-- Sui and Walrus give ARCIVE a storage layer where access is a Move policy rather than a
-  server rule.
-- Seal gives recipient-set private storage without ARCIVE ever handling a key.
-- Settlement on Arc and authorization on Sui are deliberately independent: a paid purchase
-  does not automatically unlock a file, and the UI says so.
+## How we built it
 
-## Network configuration
+ARCIVE started as **DecenDrive**, a Walrus file drive built in June 2026. It was rebuilt from that base
+into ARCIVE in a sprint for this challenge, one phase at a time, each phase landing as its own commit:
 
-ARCIVE runs on Testnet or Mainnet. `NEXT_PUBLIC_ARCIVE_NETWORK` sets the default, and users can switch
-at any time from the network chip in the top bar or the Network page. Both chains always move together.
+| Phase | What shipped |
+|---|---|
+| Foundation | Removed third-party services; one network config as the single source of truth; audit docs |
+| 02 Brand and design | The ARCIVE identity, design system, landing page and dashboard |
+| 03 Identity | Arc-first onboarding, a linked Sui identity proven by signature, user profiles |
+| 04 Storage engine | Morse and Walrus uploads with Seal encryption, read-back verification and recovery from chain |
+| 05–07 Payments | `ArciveMarketplace` in Solidity on Arc, dual-signed access claims, the Verification Centre |
+| 08 Quality gate | Internal security review, fixes, a QA report and a responsive and accessibility sweep |
+| 09 Release | Vercel deployment, README, submission docs |
+| Mainnet push | Network switching in the app; contract deploy from `/deploy`; the Arc Mainnet marketplace turned on |
+| ARCIVE key | Sui storage with only an Arc wallet; then a Wallet tab to send, receive, export, unlink and replace |
+| Public sales | Instant download for public listings, sales read from Arc, and a real Mainnet sale end to end |
 
-| Profile      | Arc           | Sui / Walrus / Seal | Paid private sharing |
-| ------------ | ------------- | ------------------- | -------------------- |
-| **testnet**  | Arc Testnet   | Sui / Walrus / Seal Testnet | Enabled      |
-| **mainnet**  | Arc Mainnet   | Sui / Walrus Mainnet | Coming soon (public files work today) |
+Decisions that shaped it:
+- **Nothing in between.** No ARCIVE server stores files, keys, payments or listings. The browser talks
+  to Arc, Sui, Walrus and Seal directly. The only server routes are a Walrus read proxy and small
+  network and capability helpers.
+- **Honest labels.** Public files say they are public. Mainnet shows private storage as "coming soon"
+  instead of pretending it works. Verification shows each check separately, not one green tick.
+- **No hard-coded guesses.** Package IDs, endpoints and storage prices come from authoritative
+  configuration or the chain, per network.
+- **Recoverable by design.** Files, purchases, sales and the current ARCIVE key are all rediscovered
+  from on-chain data on a new device.
 
-If you do not set `NEXT_PUBLIC_ARCIVE_NETWORK` the app starts on Mainnet. Set it to `testnet` to start
-on the network where every flow (private files, sharing, paid access) works end to end.
+**Stack:**
+- Frontend: Next.js 16, React 19, Tailwind.
+- Arc: wagmi and viem.
+- Sui: `@mysten/sui`, `@mysten/dapp-kit`, `@mysten/walrus`, `@mysten/seal`, and `@arcadiasystems/morse-sdk`.
+- Contract: Solidity with OpenZeppelin (`ReentrancyGuard`, `Ownable2Step`, `Pausable`), tested with Foundry.
 
-The user's choice is kept in the `arcive-network` cookie and applied with a page reload, so wallets,
-storage clients and caches never carry state from one network to the other. API routes read the same
-cookie. Endpoint overrides in the environment apply only to the default network.
+## Testing and quality
 
-Deployed Testnet contract (`ArciveMarketplace`):
-`0x6E4dB190Dc257FeF579C7a943224B3a6B8f85e39` on Arc chain id `5042002`.
+| Suite | Result |
+|---|---|
+| Unit tests (vitest) | **143 passing** across 18 files: access claims, purchase verification, ARCIVE key derivation, receipt scrubbing, activity, listing-file lookup and more |
+| Contract tests (Foundry) | **45 passing**: 30 unit, 13 adversarial and fuzz, 2 invariant |
+| Live Testnet integration | `tests/integration/*` runs Sui, Walrus and Seal end to end with funded Testnet wallets |
+| UI sweep | 156 production page renders across 6 widths and 2 themes (`docs/FINAL-QA-REPORT.md`) |
+| Mainnet | A real upload, listing, purchase and download, re-verified on the public receipt page |
 
-## Installation
+The contract's protocol fee is capped at 5% (500 bps) in code, and it is set to 0 on the Mainnet
+marketplace. Purchases are non-reentrant and need the exact price. The owner can pause new listings and
+purchases, but cannot move anyone's funds.
 
-Requirements: Node.js 20.9 or newer, Foundry (`forge`) for contract tests.
+## Run it yourself
+
+Requirements: Node.js 20.9 or newer. Foundry (`forge`) for the contract tests.
 
 ```bash
 git clone https://github.com/Somtiee/Arcive.git
 cd Arcive
 npm install
-cp .env.example .env.local
-# edit .env.local, set NEXT_PUBLIC_ARCIVE_NETWORK=testnet
-npm run dev
+cp .env.example .env.local      # set NEXT_PUBLIC_ARCIVE_NETWORK=testnet for every flow
+npm run dev                     # http://localhost:3000
 ```
 
-The app serves at http://localhost:3000.
-
-## Environment variables
-
-See `.env.example` for the complete annotated list. The ones you must think about:
-
-| Variable | Scope | Purpose |
-| --- | --- | --- |
-| `NEXT_PUBLIC_ARCIVE_NETWORK` | public | `testnet` enables paid private sharing; `mainnet` disables it |
-| `NEXT_PUBLIC_ARCIVE_MARKETPLACE_TESTNET` | public | Deployed Arc Testnet marketplace address |
-| `NEXT_PUBLIC_ARCIVE_MARKETPLACE_MAINNET` | public | Deployed Arc Mainnet marketplace address (none yet) |
-| `NEXT_PUBLIC_DECENDRIVE_PACKAGE_ID` | public | Current ARCIVE Sui Move package id for the active tier |
-| `SEAL_MAINNET_API_KEY` | **server** | Mainnet Seal commercial credential, if you have one. Never prefix `NEXT_PUBLIC_` |
-| `SUI_DEPLOYER_PRIVATE_KEY` | **local-only** | Sui deploy scripts. Never deploy as a build-time env var |
-
-The app reads every `NEXT_PUBLIC_*` with a literal `process.env.NAME` expression so Next.js
-can inline it at build time.
-
-## Local development
-
 ```bash
-npm run dev          # Next dev server
 npm run typecheck    # tsc --noEmit
 npm run lint         # eslint
 npm test             # vitest run tests/unit
-npm run verify:network  # read-only checks against the configured network
+npm run verify:network          # read-only checks against the configured network
+npx tsx scripts/verify-arc-purchase.ts <tx hash>   # check a real Arc purchase
+cd contracts-evm && forge test  # contract suite
 ```
 
-Contracts:
+### Environment
 
-```bash
-cd contracts-evm
-forge build
-forge test           # 45 tests: 30 unit + 13 adversarial/fuzz + 2 invariant
-```
+See `.env.example` for the full annotated list. The important ones:
 
-Live Testnet check of a real Arc purchase:
+| Variable | Scope | Purpose |
+|---|---|---|
+| `NEXT_PUBLIC_ARCIVE_NETWORK` | public | Default network, `testnet` or `mainnet`. Users can switch in the app |
+| `NEXT_PUBLIC_ARCIVE_MARKETPLACE_TESTNET` | public | Arc Testnet marketplace (default `0x6E4dB190Dc257FeF579C7a943224B3a6B8f85e39`) |
+| `NEXT_PUBLIC_ARCIVE_MARKETPLACE_MAINNET` | public | Arc Mainnet marketplace (default `0xd62AC61231B0237F46A942fB6d16F56eA66394C9`) |
+| `SEAL_MAINNET_API_KEY` | **server only** | Mainnet Seal credential, if you have one. Never prefix with `NEXT_PUBLIC_` |
+| `SUI_DEPLOYER_PRIVATE_KEY` | **local only** | Sui deploy scripts. Never set it as a build-time variable |
 
-```bash
-npx tsx scripts/verify-arc-purchase.ts <tx hash>
-```
+The user's network choice lives in the `arcive-network` cookie and applies with a reload, so nothing
+carries over from one network to the other.
 
-## Testing
+### Deploy on Vercel
 
-- **Unit (vitest):** 128 passing across 14 files. Covers access claims, purchase
-  verification, store transitions, verification rollups, receipt scrubbing and activity
-  aggregation.
-- **Contracts (forge):** 45 passing. Unit, adversarial, fuzz and invariant tests on
-  `ArciveMarketplace`.
-- **Live Testnet integration:** `tests/integration/*` exercises Sui, Walrus and Seal end
-  to end. Needs funded Testnet wallets; not run from CI.
-- **Responsive and a11y:** 156 production page renders across 6 widths × 2 themes.
-  See `docs/FINAL-QA-REPORT.md` section 9.
+`vercel.json` is included, with security headers. Import the repo, set the variables above and build.
 
-## Deployment
+## Security and known limits
 
-### Vercel
+ARCIVE has had two internal reviews (`docs/SECURITY-FINDINGS.md`, `docs/FINAL-QA-REPORT.md`) and **no
+external audit**. Use small amounts. What matters most:
 
-`vercel.json` is included. The framework is Next.js 16; nothing special is needed on
-Vercel beyond:
+- **Private files on Mainnet are not on yet.** They need Seal key-server access on Mainnet and a passing
+  Mainnet end-to-end test.
+- **The ARCIVE key is a hot wallet.** It exists in the browser tab while you use it. Anyone who gets
+  your "ARCIVE key" signature controls the key, which is why the app warns before export and offers
+  unlink and replace.
+- **Listing titles live in the seller's browser.** Buyers see `Listing #N` with the file type and size
+  read from Sui, not the seller's title. A shared listing index is planned.
+- **The contract does not refund.** For private files, the seller still has to authorise the buyer
+  after payment, and the UI says this before anyone pays.
+- **Public RPCs are rate-limited.** The app retries with backoff; heavy use needs a dedicated provider.
+- **Walrus Testnet can stall or wipe data.** It stopped accepting new blobs from about 21:30 UTC on
+  11 December 2026; reads kept working.
 
-1. Import the GitHub repo.
-2. Set env vars from `.env.example` in the Vercel project settings:
-   - `NEXT_PUBLIC_ARCIVE_NETWORK=testnet`
-   - `NEXT_PUBLIC_ARCIVE_MARKETPLACE_TESTNET=0x6E4dB190Dc257FeF579C7a943224B3a6B8f85e39`
-   - `NEXT_PUBLIC_DECENDRIVE_PACKAGE_ID=<your package id>`
-3. Build. The security headers in `vercel.json` ship automatically.
-
-## Security limitations
-
-ARCIVE went through two internal reviews (`docs/SECURITY-FINDINGS.md`, `docs/FINAL-QA-REPORT.md`).
-Items that remain open and matter:
-
-- **No external audit.** Both reviews are internal.
-- **Mainnet private sharing is disabled** until a commercial Mainnet Seal credential, a
-  server-side key-server proxy and a passing Mainnet end-to-end test exist.
-- **Listing metadata (title, description) lives only in the seller's browser.** Buyers see
-  `Listing #N` until the seller shares the metadata. Purchase and access still work across
-  devices. See U-1 in `docs/MAINNET-READINESS.md`.
-- **Walrus Testnet blobs can expire or be wiped.** For a kept demo file, re-upload if the
-  blob is gone before the recording.
-- **Public Sui and Arc RPCs are rate-limited** and will return HTTP 429 under bursts. The
-  app retries with backoff; production needs a dedicated provider.
-- **No formal security audit has been performed.** The code is not claimed to be free of
-  vulnerabilities.
-
-For the full list, see:
-
-- `docs/FINAL-QA-REPORT.md`
-- `docs/SECURITY-FINDINGS.md`
-- `docs/CONTRACT-SECURITY.md`
-- `docs/MAINNET-READINESS.md`
+Full detail: `docs/SECURITY-FINDINGS.md`, `docs/CONTRACT-SECURITY.md`, `docs/MAINNET-READINESS.md`.
 
 ## Documentation
 
-- `docs/ARCHITECTURE.md` — the full architecture
-- `docs/ARC-PAYMENTS.md` — payment flow and contract
-- `docs/ACCESS-MARKETPLACE.md` — dual-signed access claims
-- `docs/VERIFICATION-CENTRE.md` — what each check proves and does not prove
-- `docs/CONTRACT-SECURITY.md` — contract review and pause semantics
-- `docs/SECURITY-FINDINGS.md` — findings table
-- `docs/FINAL-QA-REPORT.md` — Phase 08 release review
-- `docs/MAINNET-READINESS.md` — what is required to turn Mainnet private flows on
-- `docs/HACKATHON-SUBMISSION.md` — submission details
-- `docs/RELEASE-REPORT.md` — final release status
+| Doc | What it covers |
+|---|---|
+| `docs/ARCHITECTURE.md` | The full architecture |
+| `docs/ARC-PAYMENTS.md` | Payment flow and the contract |
+| `docs/ACCESS-MARKETPLACE.md` | Listings and dual-signed access claims |
+| `docs/VERIFICATION-CENTRE.md` | What each check proves, and what it does not |
+| `docs/CONTRACT-SECURITY.md` | Contract review and pause semantics |
+| `docs/SECURITY-FINDINGS.md` | Findings table |
+| `docs/FINAL-QA-REPORT.md` | Release review |
+| `docs/MAINNET-READINESS.md` | What private files on Mainnet still need |
+| `docs/DEMO-VIDEO-REPORT.md` | How the demo video was made, and where every on-chain record in it comes from |
+| `docs/HACKATHON-SUBMISSION.md` | Submission details |
 
 ## License
 
-See `LICENSE` if present. Otherwise all rights reserved by the author for the duration of
-the hackathon; a permissive license will be added after judging.
+All rights reserved by the author while the hackathon is judged. A permissive license will follow.
 
 ---
 
-Built by Somtiee for the ARC × WALRUS hackathon.
+Built by [Somtiee](https://github.com/Somtiee) for the Arc + Walrus Challenge.
