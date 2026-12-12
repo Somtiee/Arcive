@@ -146,7 +146,7 @@ function MarketplaceHeader({ caps }: { caps: ReturnType<typeof evaluateMarketpla
       <p className="text-xs text-muted-foreground">
         Pay USDC on Arc {tier} to access encrypted files on Walrus. Payment settles directly to the
         seller; the seller then authorises your Sui wallet on Morse so Seal releases the decryption
-        key to you. Payment and authorisation are separate on-chain steps — see each purchase for its
+        key to you. Payment and authorisation are separate on-chain steps; see each purchase for its
         current state.
       </p>
       {caps.paidPrivateListings.state === "unavailable" ? (

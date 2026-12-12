@@ -17,7 +17,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useAccount, useChainId } from "wagmi";
 
-import { ArciveLogomark, ArciveWordmark } from "@/components/brand/Logo";
+import { ArciveWordmark } from "@/components/brand/Logo";
 import { EditProfileDialog } from "@/components/account/edit-profile-dialog";
 import { ArcConnectDialog, ArcNetworkNotice } from "@/components/wallet/arc-connect-dialog";
 import { SuiLinkButton } from "@/components/wallet/sui-link-button";
@@ -115,8 +115,7 @@ export function OnboardingFlow() {
 
       <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-6 sm:px-8">
         <Link href="/" aria-label="ARCIVE home" className="flex items-center gap-2">
-          <ArciveLogomark size={28} />
-          <ArciveWordmark size={16} />
+          <ArciveWordmark size={26} />
         </Link>
         <Link href="/dashboard" className="inline-flex min-h-9 items-center px-2 text-xs text-muted-foreground hover:text-foreground">
           Skip for now
@@ -224,7 +223,7 @@ function WelcomeStep({ network }: { network: string }) {
         <WelcomeBullet
           icon={<Fingerprint className="h-4 w-4" />}
           title="Arc is your identity"
-          body="Your Arc address signs in you in — no custodial account, no identity server."
+          body="Your Arc address signs you in. No custodial account, no identity server."
         />
         <WelcomeBullet
           icon={<ShieldCheck className="h-4 w-4" />}
@@ -275,7 +274,7 @@ function ArcStep({
     <div>
       <h2 className="text-2xl font-semibold tracking-tight">Connect your Arc wallet</h2>
       <p className="mt-3 max-w-xl text-muted-foreground">
-        Use any EVM wallet that supports EIP-1193 — MetaMask, Rabby, or another injected provider.
+        Use any EVM wallet that supports EIP-1193: MetaMask, Rabby, or another injected provider.
         ARCIVE is configured for <span className="font-medium text-foreground">{expectedName}</span>.
       </p>
 
@@ -338,7 +337,7 @@ function ProfileStep({ onEdit }: { onEdit: () => void }) {
     <div>
       <h2 className="text-2xl font-semibold tracking-tight">Create your ARCIVE profile</h2>
       <p className="mt-3 max-w-xl text-muted-foreground">
-        Pick a display name and an avatar. Both are stored locally against your Arc address — we
+        Pick a display name and an avatar. Both are stored locally against your Arc address. We
         don&apos;t post them to a server or claim a server-authenticated identity.
       </p>
 
@@ -385,8 +384,8 @@ function SuiStep() {
         {!sui ? (
           <div>
             <div className="text-sm text-muted-foreground">
-              No Sui wallet connected yet. Connect any Sui wallet — Suiet, Slush, Nightly or
-              another Wallet Standard wallet — on {suiTier}.
+              No Sui wallet connected yet. Connect any Sui wallet (Suiet, Slush, Nightly or
+              another Wallet Standard wallet) on {suiTier}.
             </div>
             <div className="mt-3">
               <ConnectModal
@@ -458,8 +457,8 @@ function DoneStep() {
             sui
               ? sui.verified
                 ? `Linked and verified · Sui ${sui.tier}`
-                : `Address only — not verified · Sui ${sui.tier}`
-              : "Not linked — storage actions are blocked until you link."
+                : `Address only, not verified · Sui ${sui.tier}`
+              : "Not linked. Storage actions are blocked until you link."
           }
           avatar={null}
           verified={!!sui?.verified}
@@ -518,9 +517,9 @@ function SummaryCard({
         )}
         <div className="min-w-0 flex-1">
           <div className="break-all font-mono text-xs text-foreground">
-            {address || "— not connected —"}
+            {address || "Not connected"}
           </div>
-          <div className="mt-1 text-xs text-muted-foreground">{detail}</div>
+          <div className="mt-1 break-all text-xs text-muted-foreground">{detail}</div>
         </div>
       </div>
     </div>

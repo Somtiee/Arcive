@@ -127,7 +127,7 @@ function SellerListingCard({
         <div>
           <div className="text-sm font-semibold">{meta?.title || `Listing #${listing.listingId.toString()}`}</div>
           <div className="text-xs text-muted-foreground">
-            {meta ? CATEGORY_LABEL[meta.category] : "—"} · {formatUsdcDisplay(listing.price)}
+            {meta ? CATEGORY_LABEL[meta.category] : "Uncategorised"} · {formatUsdcDisplay(listing.price)}
           </div>
         </div>
         <ListingStatusBadge active={listing.active} />
@@ -221,7 +221,7 @@ function PendingAuthorizationRow({ purchase }: { purchase: PurchaseRecord }) {
           <div className="text-sm font-semibold">Listing #{purchase.listingId}</div>
           <div className="text-xs text-muted-foreground">
             Buyer <code className="font-mono">{shortenAddress(purchase.buyerArcAddress)}</code>
-            {" · "}Sui <code className="font-mono">{shortenAddress(purchase.buyerSuiAddress ?? "—", 6)}</code>
+            {" · "}Sui <code className="font-mono">{shortenAddress(purchase.buyerSuiAddress ?? "", 6)}</code>
             {" · "}{formatUsdcDisplay(BigInt(purchase.priceWei))}
           </div>
         </div>

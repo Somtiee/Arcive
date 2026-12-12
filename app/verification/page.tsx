@@ -25,7 +25,7 @@ export default function VerificationPage() {
           <p className="max-w-3xl text-sm text-muted-foreground">
             Independently check what the chain says. Every row is labelled with its source: Arc, Sui,
             Morse, Walrus, Local compute or ARCIVE&apos;s own index. A result is reported as{" "}
-            <strong>Verified</strong> only when its underlying check passed — not because a local
+            <strong>Verified</strong> only when its underlying check passed, not because a local
             record mentions it.
           </p>
         </div>

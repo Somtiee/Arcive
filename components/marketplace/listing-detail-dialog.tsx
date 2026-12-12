@@ -72,7 +72,7 @@ export function ListingDetailDialog({
     const fresh = await readListing(listing.listingId);
     if (!fresh.active) return toast.error("Listing is no longer active.");
     if (fresh.price !== listing.price) {
-      toast.message("Price changed — review before buying.");
+      toast.message("Price changed. Review it before buying.");
       return;
     }
 
